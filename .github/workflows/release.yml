@@ -28,21 +28,29 @@ jobs:
           Get-ChildItem -Path "$env:TEMP\ffmpeg" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName -Destination "ffmpeg.exe" }
           Get-ChildItem -Path "$env:TEMP\ffmpeg" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName -Destination "ffprobe.exe" }
 
+      - name: Install Inno Setup via chocolatey
+        run: choco install innosetup -y
+
       - name: Update version in installer script
         run: |
           $tag = "${{ github.ref_name }}" -replace '^v', ''
           (Get-Content installer.iss) -replace 'AppVersion=0.1.0', "AppVersion=$tag" | Set-Content installer.iss
           (Get-Content installer.iss) -replace 'OutputBaseFilename=FileConverter-Setup-0.1.0', "OutputBaseFilename=FileConverter-Setup-$tag" | Set-Content installer.iss
 
-      - name: Create release zip
+      - name: Find Inno Setup compiler
         run: |
-          Compress-Archive -Path "target\release\fileconverterrust.exe", "ffmpeg.exe", "ffprobe.exe" -DestinationPath "FileConverter-$tag.zip"
+          $iscc = Get-ChildItem -Path "C:\Program Files", "C:\Program Files (x86)" -Recurse -Filter "ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          echo "ISCC_PATH=$iscc" >> $env:GITHUB_ENV
+
+      - name: Compile installer
+        run: |
+          & $env:ISCC_PATH installer.iss
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: |
-            FileConverter-*.zip
+          files: FileConverter-Setup-*.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
