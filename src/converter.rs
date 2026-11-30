@@ -148,6 +148,9 @@ fn build_audio_args(args: &mut Vec<String>, _ext: &str, preset: Preset) {
     args.push("0:v?".to_string());
     args.push("-map_metadata".to_string());
     args.push("0".to_string());
+    // Copy any video streams (cover art) without re-encoding
+    args.push("-c:v".to_string());
+    args.push("copy".to_string());
     let codec = match _ext {
         "mp3" => "libmp3lame",
         "aac" | "m4a" => "aac",
