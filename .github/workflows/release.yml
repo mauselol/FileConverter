@@ -23,8 +23,7 @@ jobs:
 
       - name: Install Inno Setup
         run: |
-          Invoke-WebRequest -Uri "https://files.jrsoftware.org/is/6/innosetup-6.2.2.exe" -OutFile "$env:TEMP\is-setup.exe"
-          Start-Process -FilePath "$env:TEMP\is-setup.exe" -ArgumentList "/VERYSILENT /NORESTART /DIR=`"C:\Program Files (x86)\Inno Setup 6`"" -Wait
+          winget install --id "JordanRussell.InnoSetup" --accept-package-agreements --accept-source-agreements --force
 
       - name: Download ffmpeg and ffprobe
         run: |
@@ -39,9 +38,15 @@ jobs:
           (Get-Content installer.iss) -replace 'AppVersion=0.1.0', "AppVersion=$tag" | Set-Content installer.iss
           (Get-Content installer.iss) -replace 'OutputBaseFilename=FileConverter-Setup-0.1.0', "OutputBaseFilename=FileConverter-Setup-$tag" | Set-Content installer.iss
 
+      - name: Find Inno Setup compiler
+        run: |
+          $iscc = Get-ChildItem -Path "C:\Program Files", "C:\Program Files (x86)" -Recurse -Filter "ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          echo "ISCC_PATH=$iscc" >> $env:GITHUB_ENV
+
       - name: Compile installer
         run: |
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+          & $env:ISCC_PATH installer.iss
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
