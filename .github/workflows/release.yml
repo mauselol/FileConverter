@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Install Inno Setup
+        run: |
+          Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile "$env:TEMP\is-setup.exe"
+          Start-Process -FilePath "$env:TEMP\is-setup.exe" -ArgumentList "/VERYSILENT /NORESTART /DIR=`"C:\Program Files (x86)\Inno Setup 6`"" -Wait
+
+      - name: Download ffmpeg and ffprobe
+        run: |
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "$env:TEMP\ffmpeg.zip"
+          Expand-Archive -Path "$env:TEMP\ffmpeg.zip" -DestinationPath "$env:TEMP\ffmpeg"
+          Get-ChildItem -Path "$env:TEMP\ffmpeg" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName -Destination "ffmpeg.exe" }
+          Get-ChildItem -Path "$env:TEMP\ffmpeg" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName -Destination "ffprobe.exe" }
+
+      - name: Update version in installer script
+        run: |
+          $tag = "${{ github.ref_name }}" -replace '^v', ''
+          (Get-Content installer.iss) -replace 'AppVersion=0.1.0', "AppVersion=$tag" | Set-Content installer.iss
+          (Get-Content installer.iss) -replace 'OutputBaseFilename=FileConverter-Setup-0.1.0', "OutputBaseFilename=FileConverter-Setup-$tag" | Set-Content installer.iss
+
+      - name: Compile installer
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: FileConverter-Setup-*.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
