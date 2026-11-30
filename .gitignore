@@ -1,0 +1,20 @@
+# Rust
+target/
+
+# Executables
+*.exe
+*.dll
+*.pdb
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
