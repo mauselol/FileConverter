@@ -67,36 +67,6 @@ fn ext_of(path: &str) -> String {
         .to_lowercase()
 }
 
-/// Returns the suggested target formats for a given file type.
-pub fn suggested_formats(path: &str) -> Vec<(&'static str, &'static str)> {
-    let ext = ext_of(path);
-    if IMAGE_EXTS.contains(&ext.as_str()) {
-        vec![
-            ("png", "PNG Image"),
-            ("jpg", "JPEG Image"),
-            ("webp", "WEBP Image"),
-            ("bmp", "BMP Image"),
-        ]
-    } else if VIDEO_EXTS.contains(&ext.as_str()) {
-        vec![
-            ("mp4", "MP4 Video"),
-            ("mkv", "Matroska Video"),
-            ("webm", "WebM Video"),
-            ("avi", "AVI Video"),
-            ("mov", "QuickTime Video"),
-        ]
-    } else if AUDIO_EXTS.contains(&ext.as_str()) {
-        vec![
-            ("mp3", "MP3 Audio"),
-            ("wav", "WAV Audio"),
-            ("flac", "FLAC Audio"),
-            ("ogg", "OGG Audio"),
-        ]
-    } else {
-        vec![]
-    }
-}
-
 /// Returns the category of a file: "image", "video", "audio", or "unknown".
 pub fn file_category(path: &str) -> &'static str {
     let ext = ext_of(path);
@@ -171,8 +141,13 @@ fn build_image_args(args: &mut Vec<String>, ext: &str, preset: Preset) {
 }
 
 fn build_audio_args(args: &mut Vec<String>, _ext: &str, preset: Preset) {
-    // Audio-only: no video codec, just re-encode audio
-    args.push("-vn".to_string());
+    // Audio-only: map audio + optional cover art, preserve metadata
+    args.push("-map".to_string());
+    args.push("0:a".to_string());
+    args.push("-map".to_string());
+    args.push("0:v?".to_string());
+    args.push("-map_metadata".to_string());
+    args.push("0".to_string());
     let codec = match _ext {
         "mp3" => "libmp3lame",
         "aac" | "m4a" => "aac",
