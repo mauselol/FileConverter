@@ -385,29 +385,27 @@ impl FileConverterApp {
         painter.rect_filled(rect, 12.0, bg);
         painter.rect_stroke(rect, 12.0, border);
 
-        ui.centered_and_justified(|ui| {
-            ui.vertical(|ui| {
-                ui.add_space(20.0);
-                ui.label(
-                    egui::RichText::new("📁 Drop Files Here")
-                        .size(24.0)
-                        .strong()
-                        .color(egui::Color32::WHITE),
-                );
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new("Drag & drop images, videos, or audio")
-                        .size(14.0)
-                        .color(egui::Color32::from_rgb(180, 180, 180)),
-                );
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new("PNG • JPG • WEBP • BMP • MP4 • MKV • WEBM • AVI • MOV • MP3 • WAV • FLAC • OGG")
-                        .size(11.0)
-                        .color(egui::Color32::from_rgb(120, 140, 160)),
-                );
-                ui.add_space(20.0);
-            });
+        ui.vertical_centered(|ui| {
+            ui.add_space(20.0);
+            ui.label(
+                egui::RichText::new("📁 Drop Files Here")
+                    .size(24.0)
+                    .strong()
+                    .color(egui::Color32::WHITE),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new("Drag & drop images, videos, or audio")
+                    .size(14.0)
+                    .color(egui::Color32::from_rgb(180, 180, 180)),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new("PNG • JPG • WEBP • BMP • MP4 • MKV • WEBM • AVI • MOV • MP3 • WAV • FLAC • OGG")
+                    .size(11.0)
+                    .color(egui::Color32::from_rgb(120, 140, 160)),
+            );
+            ui.add_space(20.0);
         });
 
         if response.clicked() {
@@ -546,13 +544,11 @@ impl eframe::App for FileConverterApp {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(20.0);
+            ui.centered_and_justified(|ui| {
                 ui.vertical(|ui| {
                     ui.add_space(4.0);
                     self.render_drag_zone(ui, ctx);
                 });
-                ui.add_space(20.0);
             });
             ui.add_space(12.0);
 
