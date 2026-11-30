@@ -21,10 +21,6 @@ jobs:
       - name: Build release binary
         run: cargo build --release
 
-      - name: Install Inno Setup
-        run: |
-          winget install --id "JordanRussell.InnoSetup" --accept-package-agreements --accept-source-agreements --force
-
       - name: Download ffmpeg and ffprobe
         run: |
           Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "$env:TEMP\ffmpeg.zip"
@@ -38,20 +34,15 @@ jobs:
           (Get-Content installer.iss) -replace 'AppVersion=0.1.0', "AppVersion=$tag" | Set-Content installer.iss
           (Get-Content installer.iss) -replace 'OutputBaseFilename=FileConverter-Setup-0.1.0', "OutputBaseFilename=FileConverter-Setup-$tag" | Set-Content installer.iss
 
-      - name: Find Inno Setup compiler
+      - name: Create release zip
         run: |
-          $iscc = Get-ChildItem -Path "C:\Program Files", "C:\Program Files (x86)" -Recurse -Filter "ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $iscc) { throw "ISCC.exe not found" }
-          echo "ISCC_PATH=$iscc" >> $env:GITHUB_ENV
-
-      - name: Compile installer
-        run: |
-          & $env:ISCC_PATH installer.iss
+          Compress-Archive -Path "target\release\fileconverterrust.exe", "ffmpeg.exe", "ffprobe.exe" -DestinationPath "FileConverter-$tag.zip"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: FileConverter-Setup-*.exe
+          files: |
+            FileConverter-*.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
