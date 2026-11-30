@@ -12,6 +12,9 @@ struct Settings {
     last_input_path: Option<String>,
     last_target_format: String,
     last_preset: String,
+    show_images: bool,
+    show_videos: bool,
+    show_audio: bool,
 }
 
 impl Settings {
@@ -25,7 +28,12 @@ impl Settings {
                 }
             }
         }
-        Settings::default()
+        Settings {
+            show_images: true,
+            show_videos: true,
+            show_audio: true,
+            ..Default::default()
+        }
     }
 
     fn save(&self) {
@@ -64,6 +72,9 @@ pub struct FileConverterApp {
     last_repaint: Instant,
     settings: Settings,
     last_dropped_path: Option<String>,
+    show_images: bool,
+    show_videos: bool,
+    show_audio: bool,
 }
 
 impl FileConverterApp {
@@ -80,8 +91,11 @@ impl FileConverterApp {
             settings.last_target_format.clone()
         };
         let input_path = settings.last_input_path.clone().unwrap_or_default();
+        let show_images = settings.show_images;
+        let show_videos = settings.show_videos;
+        let show_audio = settings.show_audio;
 
-        let mut app = Self {
+        Self {
             input_path,
             output_path: String::new(),
             target_format,
@@ -98,10 +112,10 @@ impl FileConverterApp {
             last_repaint: Instant::now(),
             settings,
             last_dropped_path: None,
-        };
-        app.check_ffmpeg();
-        app.suggest_output();
-        app
+            show_images,
+            show_videos,
+            show_audio,
+        }
     }
 
     fn save_settings(&mut self) {
@@ -116,6 +130,9 @@ impl FileConverterApp {
             Preset::Medium => "Medium".to_string(),
             Preset::High => "High".to_string(),
         };
+        self.settings.show_images = self.show_images;
+        self.settings.show_videos = self.show_videos;
+        self.settings.show_audio = self.show_audio;
         self.settings.save();
     }
 
@@ -158,51 +175,38 @@ impl FileConverterApp {
         self.log(&format!("Selected input: {}", self.input_path));
     }
 
-    fn pick_input(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Supported files", &[
-                "jpg", "jpeg", "png", "webp", "bmp", "tiff", "gif",
-                "mp4", "mkv", "webm", "avi", "mov",
-                "mp3", "wav", "flac", "ogg",
-            ])
-            .add_filter("All files", &["*"])
-            .pick_file()
-        {
-            self.set_input_and_suggest(path.to_string_lossy().to_string());
-        }
-    }
-
-    fn pick_output(&mut self) {
-        let mut dialog = rfd::FileDialog::new();
-        let ext = &self.target_format;
-        dialog = match ext.as_str() {
-            "png" => dialog.add_filter("PNG Image", &["png"]),
-            "jpg" | "jpeg" => dialog.add_filter("JPEG Image", &["jpg", "jpeg"]),
-            "webp" => dialog.add_filter("WEBP Image", &["webp"]),
-            "bmp" => dialog.add_filter("BMP Image", &["bmp"]),
-            "mp4" => dialog.add_filter("MP4 Video", &["mp4"]),
-            "mkv" => dialog.add_filter("Matroska Video", &["mkv"]),
-            "webm" => dialog.add_filter("WebM Video", &["webm"]),
-            "avi" => dialog.add_filter("AVI Video", &["avi"]),
-            "mov" => dialog.add_filter("QuickTime Video", &["mov"]),
-            "mp3" => dialog.add_filter("MP3 Audio", &["mp3"]),
-            "wav" => dialog.add_filter("WAV Audio", &["wav"]),
-            "flac" => dialog.add_filter("FLAC Audio", &["flac"]),
-            "ogg" => dialog.add_filter("OGG Audio", &["ogg"]),
-            _ => dialog.add_filter("All files", &["*"]),
-        };
-        dialog = dialog.set_file_name(&self.output_path);
-
-        if let Some(path) = dialog.save_file() {
-            self.output_path = path.to_string_lossy().to_string();
-            self.log(&format!("Output set to: {}", self.output_path));
-        }
+    fn filtered_formats(&self) -> Vec<(&'static str, &'static str)> {
+        let all = [
+            ("png", "Image → PNG", "image"),
+            ("jpg", "Image → JPG", "image"),
+            ("webp", "Image → WEBP", "image"),
+            ("bmp", "Image → BMP", "image"),
+            ("mp4", "Video → MP4", "video"),
+            ("mkv", "Video → MKV", "video"),
+            ("webm", "Video → WEBM", "video"),
+            ("avi", "Video → AVI", "video"),
+            ("mov", "Video → MOV", "video"),
+            ("mp3", "Audio → MP3", "audio"),
+            ("wav", "Audio → WAV", "audio"),
+            ("flac", "Audio → FLAC", "audio"),
+            ("ogg", "Audio → OGG", "audio"),
+        ];
+        all.into_iter()
+            .filter(|(_, _, category)| match *category {
+                "image" => self.show_images,
+                "video" => self.show_videos,
+                "audio" => self.show_audio,
+                _ => true,
+            })
+            .map(|(ext, label, _)| (ext, label))
+            .collect()
     }
 
     fn auto_select_format_for_file(&mut self, path: &str) {
         let suggestions = crate::converter::suggested_formats(path);
         if let Some((first_ext, _)) = suggestions.first() {
-            if self.target_format != *first_ext {
+            let visible = self.filtered_formats().iter().any(|(e, _)| *e == *first_ext);
+            if visible && self.target_format != *first_ext {
                 self.target_format = first_ext.to_string();
                 self.suggest_output();
             }
@@ -210,7 +214,6 @@ impl FileConverterApp {
     }
 
     fn start_conversion(&mut self) {
-        // Validate paths first
         if let Err(e) = validate_paths(&self.input_path, &self.output_path) {
             self.status = e;
             return;
@@ -272,7 +275,6 @@ impl FileConverterApp {
                 &mut on_progress,
             );
 
-            // Only send Finished if not cancelled
             if !cancel_flag.load(Ordering::Relaxed) {
                 let _ = tx.send(Msg::Finished(result));
             }
@@ -303,23 +305,110 @@ impl FileConverterApp {
         for file in hovered {
             if let Some(path) = &file.path {
                 let path_str = path.to_string_lossy().to_string();
-                // Only process if it's a new file we haven't handled yet
                 if self.last_dropped_path.as_ref() != Some(&path_str) && path.is_file() {
                     self.last_dropped_path = Some(path_str.clone());
+                    self.auto_select_format_for_file(&path_str);
                     self.set_input_and_suggest(path_str);
-                    self.auto_select_format_for_file(&path.to_string_lossy());
                 }
             }
+        }
+    }
+
+    fn render_drag_zone(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, category: &str, icon: &str, label: &str, extensions: &str) {
+        let is_hovering = !ctx.input(|i| i.raw.hovered_files.is_empty());
+        let rect = ui.available_rect_before_wrap();
+        let painter = ui.painter();
+
+        let bg = if is_hovering {
+            egui::Color32::from_rgba_premultiplied(0, 150, 255, 80)
+        } else {
+            egui::Color32::from_rgba_premultiplied(30, 40, 55, 100)
+        };
+        let border = if is_hovering {
+            egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(0, 150, 255))
+        } else {
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(60, 70, 90))
+        };
+
+        painter.rect_filled(rect, 12.0, bg);
+        painter.rect_stroke(rect, 12.0, border);
+
+        ui.centered_and_justified(|ui| {
+            ui.vertical(|ui| {
+                ui.add_space(20.0);
+                ui.label(
+                    egui::RichText::new(format!("{} {}", icon, label))
+                        .size(20.0)
+                        .strong()
+                        .color(egui::Color32::WHITE),
+                );
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(format!("Drop {} files here", category))
+                        .size(14.0)
+                        .color(egui::Color32::from_rgb(180, 180, 180)),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(extensions)
+                        .size(11.0)
+                        .color(egui::Color32::from_rgb(120, 140, 160)),
+                );
+                ui.add_space(20.0);
+            });
+        });
+
+        if is_hovering {
+            self.handle_drag_and_drop(ctx);
+        }
+    }
+
+    fn pick_input(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Supported files", &[
+                "jpg", "jpeg", "png", "webp", "bmp", "tiff", "gif",
+                "mp4", "mkv", "webm", "avi", "mov",
+                "mp3", "wav", "flac", "ogg",
+            ])
+            .add_filter("All files", &["*"])
+            .pick_file()
+        {
+            self.set_input_and_suggest(path.to_string_lossy().to_string());
+        }
+    }
+
+    fn pick_output(&mut self) {
+        let mut dialog = rfd::FileDialog::new();
+        let ext = &self.target_format;
+        dialog = match ext.as_str() {
+            "png" => dialog.add_filter("PNG Image", &["png"]),
+            "jpg" | "jpeg" => dialog.add_filter("JPEG Image", &["jpg", "jpeg"]),
+            "webp" => dialog.add_filter("WEBP Image", &["webp"]),
+            "bmp" => dialog.add_filter("BMP Image", &["bmp"]),
+            "mp4" => dialog.add_filter("MP4 Video", &["mp4"]),
+            "mkv" => dialog.add_filter("Matroska Video", &["mkv"]),
+            "webm" => dialog.add_filter("WebM Video", &["webm"]),
+            "avi" => dialog.add_filter("AVI Video", &["avi"]),
+            "mov" => dialog.add_filter("QuickTime Video", &["mov"]),
+            "mp3" => dialog.add_filter("MP3 Audio", &["mp3"]),
+            "wav" => dialog.add_filter("WAV Audio", &["wav"]),
+            "flac" => dialog.add_filter("FLAC Audio", &["flac"]),
+            "ogg" => dialog.add_filter("OGG Audio", &["ogg"]),
+            _ => dialog.add_filter("All files", &["*"]),
+        };
+        dialog = dialog.set_file_name(&self.output_path);
+
+        if let Some(path) = dialog.save_file() {
+            self.output_path = path.to_string_lossy().to_string();
+            self.log(&format!("Output set to: {}", self.output_path));
         }
     }
 }
 
 impl eframe::App for FileConverterApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Handle drag and drop
         self.handle_drag_and_drop(ctx);
 
-        // Drain any messages from the conversion thread
         if let Some(rx) = self.rx.take() {
             let mut finished = false;
             loop {
@@ -359,20 +448,24 @@ impl eframe::App for FileConverterApp {
             }
         }
 
-        // Throttled repaint while converting (max ~10 FPS for progress bar)
         if self.is_converting && self.last_repaint.elapsed().as_millis() > 100 {
             ctx.request_repaint();
             self.last_repaint = Instant::now();
         }
 
-        // Check ffmpeg availability once at startup
         self.check_ffmpeg();
 
-        // Top bar with ffmpeg status
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("File Converter");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(10.0);
+                    ui.checkbox(&mut self.show_audio, "🔊 Audio");
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.show_videos, "🎬 Video");
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.show_images, "🖼️ Image");
+                    ui.add_space(10.0);
                     if ffmpeg_available() {
                         ui.label(egui::RichText::new("ffmpeg: ready").small().color(egui::Color32::from_rgb(0, 200, 0)));
                     } else {
@@ -383,36 +476,26 @@ impl eframe::App for FileConverterApp {
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            // Drop zone overlay when files are being dragged over
-            let hovering = !ctx.input(|i| i.raw.hovered_files.is_empty());
-            if hovering {
-                let drop_rect = ui.available_rect_before_wrap();
-                let drop_painter = ui.painter();
-                drop_painter.rect_filled(
-                    drop_rect,
-                    8.0,
-                    egui::Color32::from_rgba_premultiplied(0, 150, 255, 60),
-                );
-                drop_painter.rect_stroke(
-                    drop_rect,
-                    8.0,
-                    egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(0, 150, 255)),
-                );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add_space(20.0);
+                ui.vertical(|ui| {
+                    ui.add_space(4.0);
+                    self.render_drag_zone(ui, ctx, "image", "🖼️", "Images", "PNG • JPG • WEBP • BMP • TIFF • GIF");
+                });
+                ui.add_space(20.0);
+                ui.vertical(|ui| {
+                    ui.add_space(4.0);
+                    self.render_drag_zone(ui, ctx, "video", "🎬", "Videos", "MP4 • MKV • WEBM • AVI • MOV");
+                });
+                ui.add_space(20.0);
+            });
+            ui.add_space(12.0);
+
+            let available = self.filtered_formats();
+            if available.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.vertical(|ui| {
-                        ui.add_space(60.0);
-                        ui.label(
-                            egui::RichText::new("📁 Drop files here")
-                                .size(24.0)
-                                .color(egui::Color32::WHITE),
-                        );
-                        ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new("Images • Videos • Audio")
-                                .size(14.0)
-                                .color(egui::Color32::from_rgb(200, 200, 200)),
-                        );
-                    });
+                    ui.label(egui::RichText::new("No format categories selected — enable Image, Video, or Audio above").color(egui::Color32::from_rgb(255, 100, 100)));
                 });
             }
 
@@ -426,23 +509,18 @@ impl eframe::App for FileConverterApp {
             ui.separator();
 
             egui::Grid::new("form").num_columns(2).spacing([20.0, 10.0]).show(ui, |ui| {
-                // Input file
                 ui.label("Input file:");
                 ui.horizontal(|ui| {
                     ui.add_enabled(
                         !self.is_converting,
                         egui::TextEdit::singleline(&mut self.input_path).desired_width(350.0),
                     );
-                    if ui
-                        .add_enabled(!self.is_converting, egui::Button::new("Browse…"))
-                        .clicked()
-                    {
+                    if ui.add_enabled(!self.is_converting, egui::Button::new("Browse…")).clicked() {
                         self.pick_input();
                     }
                 });
                 ui.end_row();
 
-                // Target format
                 ui.label("Convert to:");
                 ui.add_enabled_ui(!self.is_converting, |ui| {
                     egui::ComboBox::from_id_salt("format")
@@ -452,36 +530,15 @@ impl eframe::App for FileConverterApp {
                             self.target_format.to_uppercase()
                         ))
                         .show_ui(ui, |ui| {
-                            let formats = [
-                                ("png", "Image → PNG"),
-                                ("jpg", "Image → JPG"),
-                                ("webp", "Image → WEBP"),
-                                ("bmp", "Image → BMP"),
-                                ("mp4", "Video → MP4"),
-                                ("mkv", "Video → MKV"),
-                                ("webm", "Video → WEBM"),
-                                ("avi", "Video → AVI"),
-                                ("mov", "Video → MOV"),
-                                ("mp3", "Audio → MP3"),
-                                ("wav", "Audio → WAV"),
-                                ("flac", "Audio → FLAC"),
-                                ("ogg", "Audio → OGG"),
-                            ];
-                            let input_path_clone = self.input_path.clone();
-                            for (ext, label) in &formats {
-                                if ui
-                                    .selectable_value(&mut self.target_format, ext.to_string(), *label)
-                                    .changed()
-                                {
+                            for (ext, label) in &available {
+                                if ui.selectable_value(&mut self.target_format, ext.to_string(), *label).changed() {
                                     self.suggest_output();
-                                    self.auto_select_format_for_file(&input_path_clone);
                                 }
                             }
                         });
                 });
                 ui.end_row();
 
-                // Quality preset
                 ui.label("Quality preset:");
                 ui.add_enabled_ui(!self.is_converting, |ui| {
                     ui.horizontal(|ui| {
@@ -492,17 +549,13 @@ impl eframe::App for FileConverterApp {
                 });
                 ui.end_row();
 
-                // Output file
                 ui.label("Output file:");
                 ui.horizontal(|ui| {
                     ui.add_enabled(
                         !self.is_converting,
                         egui::TextEdit::singleline(&mut self.output_path).desired_width(350.0),
                     );
-                    if ui
-                        .add_enabled(!self.is_converting, egui::Button::new("Browse…"))
-                        .clicked()
-                    {
+                    if ui.add_enabled(!self.is_converting, egui::Button::new("Browse…")).clicked() {
                         self.pick_output();
                     }
                 });
@@ -511,21 +564,17 @@ impl eframe::App for FileConverterApp {
 
             ui.separator();
 
-            // Convert button
-            let convert_btn = egui::Button::new("Convert File")
-                .fill(egui::Color32::from_rgb(0, 150, 255));
+            let convert_btn = egui::Button::new("Convert File").fill(egui::Color32::from_rgb(0, 150, 255));
             if ui.add_enabled(!self.is_converting, convert_btn).clicked() {
                 self.start_conversion();
             }
 
-            // Cancel button
             if self.is_converting {
                 if ui.button("Cancel Conversion").clicked() {
                     self.cancel_conversion();
                 }
             }
 
-            // Progress
             if self.is_converting {
                 ui.add_space(10.0);
                 ui.label(&self.status);
@@ -534,7 +583,6 @@ impl eframe::App for FileConverterApp {
 
             ui.separator();
 
-            // Log
             ui.label("Log:");
             egui::ScrollArea::vertical()
                 .id_salt("log_scroll")
@@ -546,6 +594,8 @@ impl eframe::App for FileConverterApp {
                     }
                 });
         });
+
+        self.save_settings();
     }
 }
 
@@ -570,8 +620,7 @@ fn format_label(ext: &str) -> &'static str {
 
 fn now_hms() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let dur = SystemTime::now().duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+    let dur = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let secs = dur.as_secs();
     let h = (secs / 3600) % 24;
     let m = (secs / 60) % 60;
@@ -579,7 +628,6 @@ fn now_hms() -> String {
     format!("{:02}:{:02}:{:02}", h, m, s)
 }
 
-/// Returns the file name component of a path as a String.
 fn file_name_lossy(path: &str) -> String {
     Path::new(path)
         .file_name()
