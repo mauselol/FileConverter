@@ -23,7 +23,7 @@ jobs:
 
       - name: Install Inno Setup
         run: |
-          Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile "$env:TEMP\is-setup.exe"
+          Invoke-WebRequest -Uri "https://files.jrsoftware.org/is/6/innosetup-6.2.2.exe" -OutFile "$env:TEMP\is-setup.exe"
           Start-Process -FilePath "$env:TEMP\is-setup.exe" -ArgumentList "/VERYSILENT /NORESTART /DIR=`"C:\Program Files (x86)\Inno Setup 6`"" -Wait
 
       - name: Download ffmpeg and ffprobe
