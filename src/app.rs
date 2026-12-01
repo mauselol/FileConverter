@@ -819,17 +819,9 @@ impl eframe::App for FileConverterApp {
 
                         egui::Grid::new("form").num_columns(2).spacing([20.0, 10.0]).show(ui, |ui| {
                             ui.label("Input files:");
+                            ui.end_row();
+
                             ui.horizontal(|ui| {
-                                if self.input_paths.is_empty() {
-                                    ui.label(egui::RichText::new("No files selected").small().color(egui::Color32::from_rgb(150, 150, 150)));
-                                } else {
-                                    for (i, path) in self.input_paths.iter().enumerate() {
-                                        ui.label(egui::RichText::new(format!("{}", file_name_lossy(path))).small());
-                                        if i < self.input_paths.len() - 1 {
-                                            ui.label(egui::RichText::new(",").small());
-                                        }
-                                    }
-                                }
                                 if ui.add_enabled(!self.is_converting, egui::Button::new("Add Files…")).clicked() {
                                     self.pick_input();
                                 }
@@ -844,6 +836,18 @@ impl eframe::App for FileConverterApp {
                                     self.file_targets.clear();
                                 }
                             });
+                            ui.end_row();
+
+                            if self.input_paths.is_empty() {
+                                ui.label(egui::RichText::new("No files selected").small().color(egui::Color32::from_rgb(150, 150, 150)));
+                            } else {
+                                for (i, path) in self.input_paths.iter().enumerate() {
+                                    ui.label(egui::RichText::new(format!("{}", file_name_lossy(path))).small());
+                                    if i < self.input_paths.len() - 1 {
+                                        ui.label(egui::RichText::new(",").small());
+                                    }
+                                }
+                            }
                             ui.end_row();
 
                             ui.label("Convert to:");
@@ -863,6 +867,9 @@ impl eframe::App for FileConverterApp {
                                         }
                                         if changed {
                                             self.suggest_output();
+                                            for v in self.file_targets.values_mut() {
+                                                *v = self.target_format.clone();
+                                            }
                                         }
                                     });
                             });
