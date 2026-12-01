@@ -723,6 +723,7 @@ impl eframe::App for FileConverterApp {
                                     self.input_paths.clear();
                                     self.output_dir.clear();
                                     self.last_dropped_path.clear();
+                                    self.input_category = None;
                                 }
                             });
                             ui.end_row();
