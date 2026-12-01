@@ -206,6 +206,28 @@ impl FileConverterApp {
         self.ffmpeg_path = find_ffmpeg();
         self.ffprobe_path = find_ffprobe();
 
+        // Fall back to ffmpeg/ffprobe shipped next to the executable
+        if self.ffmpeg_path.is_none() {
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    let cand = dir.join("ffmpeg.exe");
+                    if cand.exists() {
+                        self.ffmpeg_path = Some(cand.to_string_lossy().to_string());
+                    }
+                }
+            }
+        }
+        if self.ffprobe_path.is_none() {
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    let cand = dir.join("ffprobe.exe");
+                    if cand.exists() {
+                        self.ffprobe_path = Some(cand.to_string_lossy().to_string());
+                    }
+                }
+            }
+        }
+
         if self.ffmpeg_path.is_some() && self.ffprobe_path.is_some() {
             self.log("ffmpeg and ffprobe found on PATH");
             self.status = "Ready".to_string();
