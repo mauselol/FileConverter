@@ -278,13 +278,13 @@ fn build_video_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_qu
     };
     args.push(crf.to_string());
     args.push("-b:v".to_string());
-    args.push(format!("{}.{}", preset.bitrate_kbps(), 1000));
+    args.push((preset.bitrate_kbps() * 1000).to_string());
     args.push("-preset".to_string());
     args.push(preset.preset_speed().to_string());
     args.push("-c:a".to_string());
     args.push(audio_codec.to_string());
     args.push("-b:a".to_string());
-    args.push(format!("{}.{}", preset.bitrate_kbps(), 1000));
+    args.push((preset.bitrate_kbps() * 1000).to_string());
 
     for a in container_args {
         args.push(a);
