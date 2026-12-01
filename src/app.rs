@@ -659,9 +659,22 @@ impl eframe::App for FileConverterApp {
                         });
                         ui.add_space(20.0);
 
-                        let available = match &self.input_category {
-                            Some(cat) => self.filtered_formats_for_category(cat),
-                            None => self.filtered_formats(),
+                        let available = if self.input_paths.len() > 1 {
+                            let cats: std::collections::HashSet<&str> =
+                                self.input_paths.iter().map(|p| crate::converter::file_category(p)).collect();
+                            if cats.len() > 1 {
+                                self.filtered_formats()
+                            } else {
+                                match &self.input_category {
+                                    Some(cat) => self.filtered_formats_for_category(cat),
+                                    None => self.filtered_formats(),
+                                }
+                            }
+                        } else {
+                            match &self.input_category {
+                                Some(cat) => self.filtered_formats_for_category(cat),
+                                None => self.filtered_formats(),
+                            }
                         };
                         if available.is_empty() {
                             ui.label(egui::RichText::new("No format categories selected — enable Image, Video, or Audio above").color(egui::Color32::from_rgb(255, 100, 100)));
