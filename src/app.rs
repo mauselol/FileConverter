@@ -7,6 +7,13 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
+// Design tokens (UI polish phase 1)
+fn ui_bg() -> egui::Color32 { egui::Color32::from_rgb(18, 20, 27) }
+fn ui_surface() -> egui::Color32 { egui::Color32::from_rgb(26, 30, 40) }
+fn ui_border() -> egui::Color32 { egui::Color32::from_rgb(40, 46, 60) }
+fn ui_accent() -> egui::Color32 { egui::Color32::from_rgb(0, 150, 255) }
+fn ui_error() -> egui::Color32 { egui::Color32::from_rgb(255, 92, 92) }
+
 // Shared format definitions: (extension, label, category)
 const ALL_FORMATS: &[(&str, &str, &str)] = &[
     ("png", "Image → PNG", "image"),
@@ -743,7 +750,13 @@ impl eframe::App for FileConverterApp {
 
         self.check_ffmpeg();
 
-        egui::TopBottomPanel::top("header").show(ctx, |ui| {
+        egui::TopBottomPanel::top("header")
+            .frame(egui::Frame {
+                fill: ui_surface(),
+                stroke: egui::Stroke::new(1.0_f32, ui_border()),
+                ..Default::default()
+            })
+            .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("File Converter");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -789,7 +802,13 @@ impl eframe::App for FileConverterApp {
             });
         });
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame {
+                fill: ui_bg(),
+                stroke: egui::Stroke::new(1.0_f32, ui_border()),
+                ..Default::default()
+            })
+            .show(ctx, |ui| {
             // Wrap everything in a ScrollArea so content scrolls when window is small
             egui::ScrollArea::vertical()
                 .id_salt("main_scroll")
@@ -989,10 +1008,10 @@ impl eframe::App for FileConverterApp {
                         } else {
                             "Convert File".to_string()
                         };
-                        let mut convert_btn = egui::Button::new(btn_label).fill(egui::Color32::from_rgb(0, 150, 255));
+                        let mut convert_btn = egui::Button::new(btn_label).fill(ui_accent());
                         if self.overwrite_pending {
                             convert_btn = convert_btn.fill(egui::Color32::from_rgb(200, 50, 50));
-                            ui.label(egui::RichText::new("⚠️ Output file(s) exist — click Convert again to overwrite").color(egui::Color32::from_rgb(255, 100, 100)));
+                            ui.label(egui::RichText::new("⚠️ Output file(s) exist — click Convert again to overwrite").color(ui_error()));
                         }
                         if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), convert_btn).clicked() {
                             self.start_conversion();
@@ -1006,7 +1025,7 @@ impl eframe::App for FileConverterApp {
 
                         if self.is_converting {
                             ui.add_space(10.0);
-                            ui.add(egui::ProgressBar::new(self.progress));
+                            ui.add(egui::ProgressBar::new(self.progress).fill(ui_accent()).show_percentage());
                             ui.spinner();
                             ui.label(&self.status);
                         }
