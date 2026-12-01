@@ -149,7 +149,8 @@ pub fn ensure_output_dir(output_file: &str) -> bool {
 
 /// Builds ffmpeg arguments for converting a file.
 /// `custom_quality` is a 0-100 slider value, used only when `preset` is `Preset::Custom`.
-pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_quality: u8, strip_metadata: bool) -> Vec<String> {
+/// When `two_pass` is set, uses two-pass encoding with the given `pass` (1 or 2).
+pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_quality: u8, strip_metadata: bool, two_pass: bool, pass: i32) -> Vec<String> {
     let mut args = Vec::new();
     args.push("-y".to_string()); // overwrite output
     args.push("-i".to_string());
@@ -170,7 +171,16 @@ pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_qu
         build_video_args(&mut args, &out_ext, preset, custom_quality);
     }
 
-    args.push(output_file.to_string());
+    let out = if two_pass && pass == 1 { "-".to_string() } else { output_file.to_string() };
+    if two_pass && pass == 1 {
+        args.push("-f".to_string());
+        args.push("null".to_string());
+    }
+    if two_pass {
+        args.push("-pass".to_string());
+        args.push(pass.to_string());
+    }
+    args.push(out);
     args
 }
 
@@ -279,6 +289,7 @@ pub fn convert_file(
     preset: Preset,
     custom_quality: u8,
     strip_metadata: bool,
+    two_pass: bool,
     cancel_flag: &AtomicBool,
     on_progress: &mut dyn FnMut(f64, &str),
 ) -> Result<(), String> {
@@ -298,14 +309,35 @@ pub fn convert_file(
         return Err(format!("Could not create output directory for: {}", output_file));
     }
 
-    let args = build_args(input_file, output_file, preset, custom_quality, strip_metadata);
-    crate::ffmpeg::run_ffmpeg_with_progress(
-        ffmpeg_path,
-        &args.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
-        total_duration,
-        cancel_flag,
-        on_progress,
-    )
+    let result = if two_pass {
+        let args1 = build_args(input_file, output_file, preset, custom_quality, strip_metadata, true, 1);
+        let args2 = build_args(input_file, output_file, preset, custom_quality, strip_metadata, true, 2);
+        let r1 = crate::ffmpeg::run_ffmpeg_with_progress(
+            ffmpeg_path,
+            &args1.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+            total_duration,
+            cancel_flag,
+            &mut *on_progress,
+        );
+        if r1.is_err() { return r1; }
+        crate::ffmpeg::run_ffmpeg_with_progress(
+            ffmpeg_path,
+            &args2.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+            total_duration,
+            cancel_flag,
+            &mut *on_progress,
+        )
+    } else {
+        let args = build_args(input_file, output_file, preset, custom_quality, strip_metadata, false, 2);
+        crate::ffmpeg::run_ffmpeg_with_progress(
+            ffmpeg_path,
+            &args.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+            total_duration,
+            cancel_flag,
+            on_progress,
+        )
+    };
+    result
 }
 
 // (validate_paths removed as unused)

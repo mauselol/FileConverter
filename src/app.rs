@@ -45,6 +45,8 @@ struct Settings {
     skip_existing: bool,
     #[serde(default)]
     strip_metadata: bool,
+    #[serde(default)]
+    two_pass: bool,
     last_custom_quality: u8,
 }
 
@@ -114,6 +116,7 @@ pub struct FileConverterApp {
     settings_dirty: bool,
     skip_existing: bool,
     strip_metadata: bool,
+    two_pass: bool,
     custom_quality: u8,
     overwrite_pending: bool,
     batch_queue: Vec<(String, String)>,
@@ -143,6 +146,7 @@ impl FileConverterApp {
         let custom_quality = settings.last_custom_quality;
         let skip_existing = settings.skip_existing;
         let strip_metadata = settings.strip_metadata;
+        let two_pass = settings.two_pass;
         let output_dir = settings.last_output_dir.clone().unwrap_or_default();
 
         Self {
@@ -172,6 +176,7 @@ impl FileConverterApp {
             custom_quality,
             skip_existing,
             strip_metadata,
+            two_pass,
             overwrite_pending: false,
             batch_queue: Vec::new(),
             batch_index: 0,
@@ -207,6 +212,7 @@ impl FileConverterApp {
         self.settings.show_audio = self.show_audio;
         self.settings.skip_existing = self.skip_existing;
         self.settings.strip_metadata = self.strip_metadata;
+        self.settings.two_pass = self.two_pass;
         self.settings.last_custom_quality = self.custom_quality;
         self.settings.save();
     }
@@ -420,6 +426,7 @@ impl FileConverterApp {
         let preset = self.preset;
         let custom_quality = self.custom_quality;
         let strip_metadata = self.strip_metadata;
+        let two_pass = self.two_pass;
         let ffmpeg_clone = self.ffmpeg_path.as_ref().unwrap().clone();
         let ffprobe_clone = self.ffprobe_path.as_ref().unwrap().clone();
         let cancel_flag = self.cancel_flag.as_ref().unwrap().clone();
@@ -458,6 +465,7 @@ impl FileConverterApp {
                 preset,
                 custom_quality,
                 strip_metadata,
+                two_pass,
                 &cancel_flag,
                 &mut on_progress,
             );
@@ -670,6 +678,10 @@ impl eframe::App for FileConverterApp {
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.strip_metadata, "🧹 Strip metadata")
+                        .changed()
+                        .then(|| self.mark_dirty());
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.two_pass, "🔁 Two-pass encoding")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
