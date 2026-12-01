@@ -14,6 +14,7 @@ fn ui_border() -> egui::Color32 { egui::Color32::from_rgb(40, 46, 60) }
 fn ui_accent() -> egui::Color32 { egui::Color32::from_rgb(0, 150, 255) }
 fn ui_error() -> egui::Color32 { egui::Color32::from_rgb(255, 92, 92) }
 fn ui_button() -> egui::Color32 { egui::Color32::from_rgb(48, 54, 70) }
+fn ui_success() -> egui::Color32 { egui::Color32::from_rgb(46, 204, 113) }
 
 // Shared format definitions: (extension, label, category)
 const ALL_FORMATS: &[(&str, &str, &str)] = &[
@@ -580,9 +581,9 @@ impl FileConverterApp {
             egui::Color32::from_rgba_premultiplied(30, 40, 55, 100)
         };
         let border = if is_hovering {
-            egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(0, 150, 255))
+            egui::Stroke::new(2.0_f32, ui_accent())
         } else {
-            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(60, 70, 90))
+            egui::Stroke::new(1.0_f32, ui_border())
         };
 
         painter.rect_filled(rect, 12.0, bg);
@@ -799,9 +800,9 @@ impl eframe::App for FileConverterApp {
                     ui.add_space(10.0);
                     let ffmpeg_ready = self.ffmpeg_path.is_some() && self.ffprobe_path.is_some();
                     if ffmpeg_ready {
-                        ui.label(egui::RichText::new("ffmpeg: ready").small().color(egui::Color32::from_rgb(0, 200, 0)));
+                        ui.label(egui::RichText::new("ffmpeg: ready").small().color(ui_success()));
                     } else {
-                        ui.label(egui::RichText::new("ffmpeg: not found").small().color(egui::Color32::from_rgb(255, 80, 80)));
+                        ui.label(egui::RichText::new("ffmpeg: not found").small().color(ui_error()));
                     }
                 });
             });
