@@ -682,6 +682,10 @@ impl FileConverterApp {
 
 impl eframe::App for FileConverterApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.is_converting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.cancel_conversion();
+        }
+
         self.handle_drag_and_drop(ctx);
 
         if let Some(rx) = self.rx.take() {
