@@ -35,6 +35,8 @@ struct Settings {
     show_images: bool,
     show_videos: bool,
     show_audio: bool,
+    #[serde(default)]
+    skip_existing: bool,
     last_custom_quality: u8,
 }
 
@@ -54,6 +56,7 @@ impl Settings {
             show_videos: true,
             show_audio: true,
             last_custom_quality: 50,
+            skip_existing: true,
             ..Default::default()
         }
     }
