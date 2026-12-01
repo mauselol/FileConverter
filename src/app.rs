@@ -607,9 +607,9 @@ impl FileConverterApp {
     fn pick_input(&mut self) {
         if let Some(paths) = rfd::FileDialog::new()
             .add_filter("Supported files", &[
-                "jpg", "jpeg", "png", "webp", "bmp", "tiff", "gif",
-                "mp4", "mkv", "webm", "avi", "mov",
-                "mp3", "wav", "flac", "ogg",
+                "jpg", "jpeg", "png", "webp", "bmp", "tiff", "tif", "gif", "ico", "heic", "avif",
+                "mp4", "mkv", "webm", "avi", "mov", "wmv", "flv", "m4v", "mpeg", "mpg", "ts", "m2ts",
+                "mp3", "wav", "flac", "ogg", "aac", "m4a", "opus", "wma",
             ])
             .add_filter("All files", &["*"])
             .pick_files()
