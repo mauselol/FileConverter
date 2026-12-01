@@ -12,6 +12,19 @@ pub enum Preset {
     Custom,
 }
 
+impl Preset {
+    /// Target video bitrate in kbps (used for -b:v).
+    pub fn bitrate_kbps(&self) -> u32 {
+        match self {
+            Preset::Small => 800,
+            Preset::Medium => 2500,
+            Preset::High => 5000,
+            Preset::Max => 9999,
+            Preset::Custom => 2500,
+        }
+    }
+}
+
 impl Default for Preset {
     fn default() -> Self {
         Preset::Medium
@@ -242,10 +255,14 @@ fn build_video_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_qu
         _ => preset.crf(),
     };
     args.push(crf.to_string());
+    args.push("-b:v".to_string());
+    args.push(format!("{}.{}", preset.bitrate_kbps(), 1000));
     args.push("-preset".to_string());
     args.push(preset.preset_speed().to_string());
     args.push("-c:a".to_string());
     args.push(audio_codec.to_string());
+    args.push("-b:a".to_string());
+    args.push(format!("{}.{}", preset.bitrate_kbps(), 1000));
 
     for a in container_args {
         args.push(a);
