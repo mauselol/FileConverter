@@ -985,6 +985,7 @@ impl eframe::App for FileConverterApp {
 
                         if self.is_converting {
                             ui.add_space(10.0);
+                            ui.add(egui::ProgressBar::new(self.progress));
                             ui.spinner();
                             ui.label(&self.status);
                         }
