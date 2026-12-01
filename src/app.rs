@@ -638,11 +638,22 @@ impl eframe::App for FileConverterApp {
                     ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                         ui.set_max_width(max_content_width);
                         ui.add_space(8.0);
+
+                        // Header title with subtle separator
+                        ui.vertical_centered(|ui| {
+                            ui.heading(egui::RichText::new("File Converter").size(28.0).strong());
+                            ui.add_space(4.0);
+                            ui.label(egui::RichText::new("Convert images, videos, and audio between formats").small().color(egui::Color32::from_rgb(160, 160, 160)));
+                            ui.separator();
+                        });
+                        ui.add_space(16.0);
+
+                        // Drag & drop zone with visual separation
                         ui.vertical_centered(|ui| {
                             ui.add_space(4.0);
                             self.render_drag_zone(ui, ctx);
                         });
-                        ui.add_space(12.0);
+                        ui.add_space(20.0);
 
                         let available = match &self.input_category {
                             Some(cat) => self.filtered_formats_for_category(cat),
@@ -650,15 +661,8 @@ impl eframe::App for FileConverterApp {
                         };
                         if available.is_empty() {
                             ui.label(egui::RichText::new("No format categories selected — enable Image, Video, or Audio above").color(egui::Color32::from_rgb(255, 100, 100)));
+                            ui.add_space(8.0);
                         }
-
-                        ui.vertical_centered(|ui| {
-                            ui.heading("File Converter");
-                            ui.label("Convert images, videos, and audio between formats");
-                            ui.separator();
-                        });
-
-                        ui.separator();
 
                         egui::Grid::new("form").num_columns(2).spacing([20.0, 10.0]).show(ui, |ui| {
                             ui.label("Input files:");
