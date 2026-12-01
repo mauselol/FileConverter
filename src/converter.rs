@@ -136,11 +136,16 @@ pub fn ensure_output_dir(output_file: &str) -> bool {
 
 /// Builds ffmpeg arguments for converting a file.
 /// `custom_quality` is a 0-100 slider value, used only when `preset` is `Preset::Custom`.
-pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_quality: u8) -> Vec<String> {
+pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_quality: u8, strip_metadata: bool) -> Vec<String> {
     let mut args = Vec::new();
     args.push("-y".to_string()); // overwrite output
     args.push("-i".to_string());
     args.push(input_file.to_string());
+
+    if strip_metadata {
+        args.push("-map_metadata".to_string());
+        args.push("-1".to_string());
+    }
 
     let out_ext = ext_of(output_file);
 
@@ -255,6 +260,7 @@ pub fn convert_file(
     output_file: &str,
     preset: Preset,
     custom_quality: u8,
+    strip_metadata: bool,
     cancel_flag: &AtomicBool,
     on_progress: &mut dyn FnMut(f64, &str),
 ) -> Result<(), String> {
@@ -274,7 +280,7 @@ pub fn convert_file(
         return Err(format!("Could not create output directory for: {}", output_file));
     }
 
-    let args = build_args(input_file, output_file, preset, custom_quality);
+    let args = build_args(input_file, output_file, preset, custom_quality, strip_metadata);
     crate::ffmpeg::run_ffmpeg_with_progress(
         ffmpeg_path,
         &args.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
