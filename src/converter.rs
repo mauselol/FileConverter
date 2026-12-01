@@ -219,16 +219,16 @@ fn build_audio_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_qu
     // Audio-only: map audio + optional cover art, preserve metadata
     args.push("-map".to_string());
     args.push("0:a".to_string());
-    args.push("-map".to_string());
-    args.push("0:v?".to_string());
-    args.push("-map_metadata".to_string());
-    args.push("0".to_string());
-    // Only copy video (cover art) for containers that support it (e.g. m4a).
+    // Only map video (cover art) for containers that support it (e.g. m4a).
     // Pure audio formats like flac/mp3/wav/ogg don't support video streams.
     if ext == "m4a" {
+        args.push("-map".to_string());
+        args.push("0:v?".to_string());
         args.push("-c:v".to_string());
         args.push("copy".to_string());
     }
+    args.push("-map_metadata".to_string());
+    args.push("0".to_string());
     let codec = match ext {
         "mp3" => "libmp3lame",
         "aac" | "m4a" => "aac",
