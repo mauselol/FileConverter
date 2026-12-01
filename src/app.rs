@@ -931,6 +931,29 @@ impl eframe::App for FileConverterApp {
                             ui.end_row();
                         });
 
+                        // Per-file target format selection
+                        for (i, path) in self.input_paths.iter().enumerate() {
+                            let cat = crate::converter::file_category(path);
+                            let avail = self.filtered_formats_for_category(cat);
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(file_name_lossy(path)).small());
+                                let mut val = self.file_targets.get(path).cloned().unwrap_or_else(|| self.target_format.clone());
+                                let mut changed = false;
+                                egui::ComboBox::from_id_salt(("per_file_format", i))
+                                    .selected_text(format!("{} ({})", format_label(&val), val.to_uppercase()))
+                                    .show_ui(ui, |ui| {
+                                        for (ext, label) in &avail {
+                                            if ui.selectable_value(&mut val, ext.to_string(), *label).changed() {
+                                                changed = true;
+                                            }
+                                        }
+                                    });
+                                if changed {
+                                    self.file_targets.insert(path.clone(), val.clone());
+                                }
+                            });
+                        }
+
                         ui.separator();
 
                         let btn_label = if self.batch_total > 1 {
