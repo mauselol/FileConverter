@@ -397,13 +397,10 @@ impl FileConverterApp {
             queue.push((input.clone(), output, target));
         }
 
-        // Skip already-converted files if requested
-        if self.skip_existing {
-            queue.retain(|(_, out, _)| !Path::new(out).exists());
-        }
-
-        // Check if any output files exist (overwrite confirmation)
-        if !self.overwrite_pending {
+        // Check if any output files exist (overwrite confirmation).
+        // Checked before applying the skip filter so users are still prompted to overwrite.
+        let overwrite_confirmed = self.overwrite_pending;
+        if !overwrite_confirmed {
             let existing: Vec<&String> = queue.iter().filter(|(_, out, _)| Path::new(out).exists()).map(|(_, out, _)| out).collect();
             if !existing.is_empty() {
                 self.overwrite_pending = true;
@@ -418,6 +415,11 @@ impl FileConverterApp {
             }
         }
         self.overwrite_pending = false;
+
+        // Skip already-converted files if requested (unless overwrite was just confirmed)
+        if self.skip_existing && !overwrite_confirmed {
+            queue.retain(|(_, out, _)| !Path::new(out).exists());
+        }
 
         if self.ffmpeg_path.is_none() {
             self.status = "ffmpeg not found on this system".to_string();
