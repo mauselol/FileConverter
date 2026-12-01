@@ -34,12 +34,19 @@ const ALL_FORMATS: &[(&str, &str, &str)] = &[
 /// User settings persisted to disk.
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
 struct Settings {
+    #[serde(default)]
     last_input_path: Option<String>,
+    #[serde(default)]
     last_output_dir: Option<String>,
+    #[serde(default)]
     last_target_format: String,
+    #[serde(default)]
     last_preset: String,
+    #[serde(default = "default_true")]
     show_images: bool,
+    #[serde(default = "default_true")]
     show_videos: bool,
+    #[serde(default = "default_true")]
     show_audio: bool,
     #[serde(default)]
     skip_existing: bool,
@@ -51,7 +58,16 @@ struct Settings {
     use_hw: bool,
     #[serde(default)]
     hw_accel: String,
+    #[serde(default = "default_custom_quality")]
     last_custom_quality: u8,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_custom_quality() -> u8 {
+    50
 }
 
 impl Settings {
