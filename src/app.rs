@@ -47,6 +47,10 @@ struct Settings {
     strip_metadata: bool,
     #[serde(default)]
     two_pass: bool,
+    #[serde(default)]
+    use_hw: bool,
+    #[serde(default)]
+    hw_accel: String,
     last_custom_quality: u8,
 }
 
@@ -117,6 +121,8 @@ pub struct FileConverterApp {
     skip_existing: bool,
     strip_metadata: bool,
     two_pass: bool,
+    use_hw: bool,
+    hw_accel: String,
     custom_quality: u8,
     overwrite_pending: bool,
     batch_queue: Vec<(String, String)>,
@@ -147,6 +153,8 @@ impl FileConverterApp {
         let skip_existing = settings.skip_existing;
         let strip_metadata = settings.strip_metadata;
         let two_pass = settings.two_pass;
+        let use_hw = settings.use_hw;
+        let hw_accel = if settings.hw_accel.is_empty() { "auto".to_string() } else { settings.hw_accel.clone() };
         let output_dir = settings.last_output_dir.clone().unwrap_or_default();
 
         Self {
@@ -177,6 +185,8 @@ impl FileConverterApp {
             skip_existing,
             strip_metadata,
             two_pass,
+            use_hw,
+            hw_accel,
             overwrite_pending: false,
             batch_queue: Vec::new(),
             batch_index: 0,
@@ -213,6 +223,8 @@ impl FileConverterApp {
         self.settings.skip_existing = self.skip_existing;
         self.settings.strip_metadata = self.strip_metadata;
         self.settings.two_pass = self.two_pass;
+        self.settings.use_hw = self.use_hw;
+        self.settings.hw_accel = self.hw_accel.clone();
         self.settings.last_custom_quality = self.custom_quality;
         self.settings.save();
     }
@@ -427,6 +439,8 @@ impl FileConverterApp {
         let custom_quality = self.custom_quality;
         let strip_metadata = self.strip_metadata;
         let two_pass = self.two_pass;
+        let use_hw = self.use_hw;
+        let hw_accel = self.hw_accel.clone();
         let ffmpeg_clone = self.ffmpeg_path.as_ref().unwrap().clone();
         let ffprobe_clone = self.ffprobe_path.as_ref().unwrap().clone();
         let cancel_flag = self.cancel_flag.as_ref().unwrap().clone();
@@ -466,6 +480,8 @@ impl FileConverterApp {
                 custom_quality,
                 strip_metadata,
                 two_pass,
+                use_hw,
+                &hw_accel,
                 &cancel_flag,
                 &mut on_progress,
             );
@@ -684,6 +700,13 @@ impl eframe::App for FileConverterApp {
                     ui.checkbox(&mut self.two_pass, "🔁 Two-pass encoding")
                         .changed()
                         .then(|| self.mark_dirty());
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.use_hw, "⚙️ Hardware acceleration")
+                        .changed()
+                        .then(|| self.mark_dirty());
+                    ui.add_space(6.0);
+                    ui.label("HW encoder:");
+                    ui.add_enabled(!self.is_converting, egui::TextEdit::singleline(&mut self.hw_accel).desired_width(150.0));
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.show_videos, "🎬 Video")
                         .changed()

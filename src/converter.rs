@@ -150,7 +150,7 @@ pub fn ensure_output_dir(output_file: &str) -> bool {
 /// Builds ffmpeg arguments for converting a file.
 /// `custom_quality` is a 0-100 slider value, used only when `preset` is `Preset::Custom`.
 /// When `two_pass` is set, uses two-pass encoding with the given `pass` (1 or 2).
-pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_quality: u8, strip_metadata: bool, two_pass: bool, pass: i32) -> Vec<String> {
+pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_quality: u8, strip_metadata: bool, two_pass: bool, pass: i32, use_hw: bool, hw_accel: &str) -> Vec<String> {
     let mut args = Vec::new();
     args.push("-y".to_string()); // overwrite output
     args.push("-i".to_string());
@@ -168,7 +168,7 @@ pub fn build_args(input_file: &str, output_file: &str, preset: Preset, custom_qu
     } else if AUDIO_EXTS.contains(&out_ext.as_str()) {
         build_audio_args(&mut args, &out_ext, preset, custom_quality);
     } else {
-        build_video_args(&mut args, &out_ext, preset, custom_quality);
+        build_video_args(&mut args, &out_ext, preset, custom_quality, use_hw, hw_accel);
     }
 
     let out = if two_pass && pass == 1 { "-".to_string() } else { output_file.to_string() };
@@ -248,7 +248,7 @@ fn build_audio_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_qu
     }
 }
 
-fn build_video_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_quality: u8) {
+fn build_video_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_quality: u8, use_hw: bool, hw_accel: &str) {
     let (video_codec, audio_codec, container_args) = match ext {
         "mp4" | "mov" => ("libx264", "aac", vec!["-movflags".to_string(), "+faststart".to_string()]),
         "mkv" => ("libx265", "opus", vec![]),
@@ -256,6 +256,11 @@ fn build_video_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_qu
         "avi" => ("mpeg4", "mp3", vec![]),
         _ => ("libx264", "aac", vec![]),
     };
+
+    if use_hw {
+        args.push("-hwaccel".to_string());
+        args.push(hw_accel.to_string());
+    }
 
     args.push("-c:v".to_string());
     args.push(video_codec.to_string());
@@ -290,6 +295,8 @@ pub fn convert_file(
     custom_quality: u8,
     strip_metadata: bool,
     two_pass: bool,
+    use_hw: bool,
+    hw_accel: &str,
     cancel_flag: &AtomicBool,
     on_progress: &mut dyn FnMut(f64, &str),
 ) -> Result<(), String> {
@@ -310,8 +317,8 @@ pub fn convert_file(
     }
 
     let result = if two_pass {
-        let args1 = build_args(input_file, output_file, preset, custom_quality, strip_metadata, true, 1);
-        let args2 = build_args(input_file, output_file, preset, custom_quality, strip_metadata, true, 2);
+        let args1 = build_args(input_file, output_file, preset, custom_quality, strip_metadata, true, 1, use_hw, hw_accel);
+        let args2 = build_args(input_file, output_file, preset, custom_quality, strip_metadata, true, 2, use_hw, hw_accel);
         let r1 = crate::ffmpeg::run_ffmpeg_with_progress(
             ffmpeg_path,
             &args1.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
@@ -328,7 +335,7 @@ pub fn convert_file(
             &mut *on_progress,
         )
     } else {
-        let args = build_args(input_file, output_file, preset, custom_quality, strip_metadata, false, 2);
+        let args = build_args(input_file, output_file, preset, custom_quality, strip_metadata, false, 2, use_hw, hw_accel);
         crate::ffmpeg::run_ffmpeg_with_progress(
             ffmpeg_path,
             &args.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
