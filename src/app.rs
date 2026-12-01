@@ -722,6 +722,7 @@ impl eframe::App for FileConverterApp {
                                 if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), egui::Button::new("Clear")).clicked() {
                                     self.input_paths.clear();
                                     self.output_dir.clear();
+                                    self.last_dropped_path.clear();
                                 }
                             });
                             ui.end_row();
