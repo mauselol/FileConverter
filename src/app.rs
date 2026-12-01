@@ -455,7 +455,7 @@ impl FileConverterApp {
         }
     }
 
-    fn render_drag_zone(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn render_drag_zone(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         let desired_size = egui::vec2(340.0, 180.0);
         let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click_and_drag());
         let is_hovering = response.hovered();

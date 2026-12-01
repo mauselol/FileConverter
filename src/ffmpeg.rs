@@ -24,6 +24,7 @@ pub fn find_ffprobe() -> Option<String> {
 }
 
 /// Checks whether ffmpeg and ffprobe are both available on the system.
+#[allow(dead_code)]
 pub fn ffmpeg_available() -> bool {
     find_ffmpeg().is_some() && find_ffprobe().is_some()
 }

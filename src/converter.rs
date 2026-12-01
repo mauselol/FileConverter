@@ -111,6 +111,7 @@ pub fn file_category(path: &str) -> &'static str {
 }
 
 /// Suggests an output path by replacing the input extension with the target extension.
+#[allow(dead_code)]
 pub fn suggest_output_path(input_file: &str, target_ext: &str) -> String {
     let ext = if target_ext.starts_with('.') {
         target_ext.to_string()
@@ -283,6 +284,7 @@ pub fn convert_file(
 }
 
 /// Validates that input and output are not the same file, and input exists.
+#[allow(dead_code)]
 pub fn validate_paths(input_file: &str, output_file: &str) -> Result<(), String> {
     let input_path = Path::new(input_file);
     let output_path = Path::new(output_file);
