@@ -91,6 +91,7 @@ enum Msg {
 pub struct FileConverterApp {
     input_paths: Vec<String>,
     output_dir: String,
+    output_name_pattern: String,
     target_format: String,
     preset: Preset,
     status: String,
@@ -147,6 +148,7 @@ impl FileConverterApp {
         Self {
             input_paths: vec![],
             output_dir,
+            output_name_pattern: "{name}".to_string(),
             target_format,
             preset,
             status: "Ready".to_string(),
@@ -288,8 +290,9 @@ impl FileConverterApp {
         } else {
             format!(".{}", self.target_format)
         };
+        let out_name = self.output_name_pattern.replace("{name}", &stem);
         Path::new(&self.output_dir)
-            .join(format!("{}{}", stem, ext))
+            .join(format!("{}{}", out_name, ext))
             .to_string_lossy()
             .to_string()
     }
@@ -828,6 +831,10 @@ impl eframe::App for FileConverterApp {
                                     }
                                 },
                             );
+                            ui.end_row();
+
+                            ui.label("Output name pattern:");
+                            ui.add_enabled(!self.is_converting, egui::TextEdit::singleline(&mut self.output_name_pattern).desired_width(350.0));
                             ui.end_row();
 
                             ui.label("Output directory:");
