@@ -13,6 +13,7 @@ fn ui_surface() -> egui::Color32 { egui::Color32::from_rgb(26, 30, 40) }
 fn ui_border() -> egui::Color32 { egui::Color32::from_rgb(40, 46, 60) }
 fn ui_accent() -> egui::Color32 { egui::Color32::from_rgb(0, 150, 255) }
 fn ui_error() -> egui::Color32 { egui::Color32::from_rgb(255, 92, 92) }
+fn ui_button() -> egui::Color32 { egui::Color32::from_rgb(48, 54, 70) }
 
 // Shared format definitions: (extension, label, category)
 const ALL_FORMATS: &[(&str, &str, &str)] = &[
@@ -862,13 +863,13 @@ impl eframe::App for FileConverterApp {
                             ui.end_row();
 
                             ui.horizontal(|ui| {
-                                if ui.add_enabled(!self.is_converting, egui::Button::new("Add Files…")).clicked() {
+                                if ui.add_enabled(!self.is_converting, egui::Button::new("Add Files…").fill(ui_button())).clicked() {
                                     self.pick_input();
                                 }
-                                if ui.add_enabled(!self.is_converting, egui::Button::new("Add Folder…")).clicked() {
+                                if ui.add_enabled(!self.is_converting, egui::Button::new("Add Folder…").fill(ui_button())).clicked() {
                                     self.pick_input_folder();
                                 }
-                                if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), egui::Button::new("Clear")).clicked() {
+                                if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), egui::Button::new("Clear").fill(ui_button())).clicked() {
                                     self.input_paths.clear();
                                     self.output_dir.clear();
                                     self.last_dropped_path.clear();
@@ -971,7 +972,7 @@ impl eframe::App for FileConverterApp {
                                     !self.is_converting,
                                     egui::TextEdit::singleline(&mut self.output_dir).desired_width(350.0),
                                 );
-                                if ui.add_enabled(!self.is_converting, egui::Button::new("Browse…")).clicked() {
+                                if ui.add_enabled(!self.is_converting, egui::Button::new("Browse…").fill(ui_button())).clicked() {
                                     self.pick_output();
                                 }
                             });
@@ -1018,7 +1019,7 @@ impl eframe::App for FileConverterApp {
                         }
 
                         if self.is_converting {
-                            if ui.button("Cancel Conversion").clicked() {
+                            if ui.add(egui::Button::new("Cancel Conversion").fill(ui_error())).clicked() {
                                 self.cancel_conversion();
                             }
                         }
