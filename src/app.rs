@@ -744,7 +744,7 @@ impl eframe::App for FileConverterApp {
             }
         }
 
-        if self.is_converting && self.last_repaint.elapsed().as_millis() > 100 {
+        if self.is_converting && self.last_repaint.elapsed().as_millis() > 16 {
             ctx.request_repaint();
             self.last_repaint = Instant::now();
         }
