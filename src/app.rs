@@ -371,6 +371,7 @@ impl FileConverterApp {
         let cancel_flag = self.cancel_flag.as_ref().unwrap().clone();
 
         self.status = format!("File {} of {}: {}", self.batch_index + 1, self.batch_total, file_name_lossy(&input));
+        self.progress = 0.0;
         self.log(&format!(
             "Starting: {} → {}",
             file_name_lossy(&input),
