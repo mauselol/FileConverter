@@ -103,6 +103,7 @@ pub struct FileConverterApp {
     show_audio: bool,
     input_category: Option<&'static str>,
     settings_dirty: bool,
+    skip_existing: bool,
     custom_quality: u8,
     overwrite_pending: bool,
     batch_queue: Vec<(String, String)>,
@@ -130,6 +131,7 @@ impl FileConverterApp {
         let show_videos = settings.show_videos;
         let show_audio = settings.show_audio;
         let custom_quality = settings.last_custom_quality;
+        let skip_existing = settings.skip_existing;
         let output_dir = settings.last_output_dir.clone().unwrap_or_default();
 
         Self {
@@ -156,6 +158,7 @@ impl FileConverterApp {
             input_category: None,
             settings_dirty: false,
             custom_quality,
+            skip_existing,
             overwrite_pending: false,
             batch_queue: Vec::new(),
             batch_index: 0,
@@ -189,6 +192,7 @@ impl FileConverterApp {
         self.settings.show_images = self.show_images;
         self.settings.show_videos = self.show_videos;
         self.settings.show_audio = self.show_audio;
+        self.settings.skip_existing = self.skip_existing;
         self.settings.last_custom_quality = self.custom_quality;
         self.settings.save();
     }
@@ -335,6 +339,11 @@ impl FileConverterApp {
         for input in &self.input_paths {
             let output = self.suggest_output_for_file(input);
             queue.push((input.clone(), output));
+        }
+
+        // Skip already-converted files if requested
+        if self.skip_existing {
+            queue.retain(|(_, out)| !Path::new(out).exists());
         }
 
         // Check if any output files exist (overwrite confirmation)
@@ -636,6 +645,10 @@ impl eframe::App for FileConverterApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(10.0);
                     ui.checkbox(&mut self.show_audio, "🔊 Audio")
+                        .changed()
+                        .then(|| self.mark_dirty());
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.skip_existing, "⏭ Skip existing")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
