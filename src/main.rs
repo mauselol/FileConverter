@@ -12,7 +12,10 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([700.0, 650.0])
             .with_min_inner_size([600.0, 500.0])
-            .with_title("File Converter"),
+            .with_title("File Converter")
+            .with_resizable(true)
+            .with_maximized(false)
+            .with_max_inner_size([1200.0, 900.0]),
         ..Default::default()
     };
     eframe::run_native(

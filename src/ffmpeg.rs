@@ -1,6 +1,13 @@
 use std::process::{Command, Stdio};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::thread;
+use std::time::Duration;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 /// Locates the ffmpeg executable on the system PATH.
 pub fn find_ffmpeg() -> Option<String> {
@@ -24,17 +31,22 @@ pub fn ffmpeg_available() -> bool {
 /// Gets the duration of a media file in seconds using ffprobe.
 /// Returns None if the file cannot be probed or duration is unavailable.
 pub fn get_duration(ffprobe_path: &str, input_file: &str) -> Option<f64> {
-    let output = Command::new(ffprobe_path)
-        .args([
-            "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            input_file,
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .ok()?;
+    let mut cmd = Command::new(ffprobe_path);
+    cmd.args([
+        "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        input_file,
+    ])
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(_) => return None,
+    };
 
     if !output.status.success() {
         return None;
@@ -68,6 +80,8 @@ where
     cmd.args(args)
         .stdout(Stdio::null()) // don't pipe stdout to avoid pipe-buffer deadlock
         .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW — prevent ffmpeg from opening a cmd window
 
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -80,8 +94,28 @@ where
     };
 
     let reader = BufReader::new(stderr);
-    let time_re = regex_lite::Regex::new(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)").unwrap();
+    // Compile the progress regex once, lazily, and handle compile failure gracefully.
+    static TIME_RE: OnceLock<Result<regex_lite::Regex, String>> = OnceLock::new();
+    let time_re = match TIME_RE.get_or_init(|| {
+        regex_lite::Regex::new(r"time=(-?\d+):(\d+):(\d+(?:\.\d+)?)")
+            .map_err(|e| format!("Regex compile error: {e}"))
+    }) {
+        Ok(re) => re,
+        Err(e) => return Err(e.clone()),
+    };
     let mut stderr_output = String::new();
+
+    // Timeout watcher: kill ffmpeg if it runs longer than 30 minutes.
+    let kill_flag = Arc::new(AtomicBool::new(false));
+    let kill_flag_watcher = kill_flag.clone();
+    let child_id = child.id();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(1800));
+        kill_flag_watcher.store(true, Ordering::Relaxed);
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &child_id.to_string(), "/F", "/T"])
+            .status();
+    });
 
     for line in reader.lines() {
         let line = match line {
@@ -91,8 +125,8 @@ where
         stderr_output.push_str(&line);
         stderr_output.push('\n');
 
-        // Check cancellation between lines
-        if cancel_flag.load(Ordering::Relaxed) {
+        // Check cancellation or timeout between lines
+        if cancel_flag.load(Ordering::Relaxed) || kill_flag.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
             return Err("Conversion cancelled".to_string());
@@ -112,8 +146,8 @@ where
         }
     }
 
-    // Final cancellation check after stream ends
-    if cancel_flag.load(Ordering::Relaxed) {
+    // Final cancellation/timeout check after stream ends
+    if cancel_flag.load(Ordering::Relaxed) || kill_flag.load(Ordering::Relaxed) {
         let _ = child.kill();
         let _ = child.wait();
         return Err("Conversion cancelled".to_string());
