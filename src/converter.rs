@@ -109,6 +109,13 @@ fn ext_of(path: &str) -> String {
         .to_lowercase()
 }
 
+/// Returns whether the given lowercase extension (without dot) can be used as a conversion target.
+pub fn is_supported_output(ext: &str) -> bool {
+    IMAGE_EXTS.contains(&ext)
+        || AUDIO_EXTS.contains(&ext)
+        || VIDEO_EXTS.contains(&ext)
+}
+
 /// Returns the category of a file: "image", "video", "audio", or "unknown".
 pub fn file_category(path: &str) -> &'static str {
     let ext = ext_of(path);

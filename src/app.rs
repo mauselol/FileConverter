@@ -1,6 +1,6 @@
 use crate::converter::{convert_file, Preset};
 use crate::ffmpeg::{find_ffmpeg, find_ffprobe};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -125,9 +125,10 @@ pub struct FileConverterApp {
     hw_accel: String,
     custom_quality: u8,
     overwrite_pending: bool,
-    batch_queue: Vec<(String, String)>,
+    batch_queue: Vec<(String, String, String)>,
     batch_index: usize,
     batch_total: usize,
+    file_targets: HashMap<String, String>,
 }
 
 impl FileConverterApp {
@@ -191,6 +192,7 @@ impl FileConverterApp {
             batch_queue: Vec::new(),
             batch_index: 0,
             batch_total: 0,
+            file_targets: HashMap::new(),
         }
     }
 
@@ -294,19 +296,20 @@ impl FileConverterApp {
         self.input_category = Some(crate::converter::file_category(&path));
         self.suggest_output();
         self.auto_select_format_for_file(&path);
+        self.file_targets.insert(path.clone(), self.target_format.clone());
         self.log(&format!("Added input: {}", file_name_lossy(&path)));
     }
 
     /// Suggest output path for a single file within the batch
-    fn suggest_output_for_file(&self, input_file: &str) -> String {
+    fn suggest_output_for_file_with_target(&self, input_file: &str, target_format: &str) -> String {
         let stem = Path::new(input_file)
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy();
-        let ext = if self.target_format.starts_with('.') {
-            self.target_format.clone()
+        let ext: String = if target_format.starts_with('.') {
+            target_format.to_string()
         } else {
-            format!(".{}", self.target_format)
+            format!(".{}", target_format)
         };
         let out_name = self.output_name_pattern.replace("{name}", &stem);
         Path::new(&self.output_dir)
@@ -367,21 +370,22 @@ impl FileConverterApp {
             return;
         }
 
-        // Build batch queue: input -> output path pairs
-        let mut queue: Vec<(String, String)> = Vec::new();
+        // Build batch queue: input -> output path pairs with per-file target format
+        let mut queue: Vec<(String, String, String)> = Vec::new();
         for input in &self.input_paths {
-            let output = self.suggest_output_for_file(input);
-            queue.push((input.clone(), output));
+            let target = self.file_targets.get(input).cloned().unwrap_or_else(|| self.target_format.clone());
+            let output = self.suggest_output_for_file_with_target(input, &target);
+            queue.push((input.clone(), output, target));
         }
 
         // Skip already-converted files if requested
         if self.skip_existing {
-            queue.retain(|(_, out)| !Path::new(out).exists());
+            queue.retain(|(_, out, _)| !Path::new(out).exists());
         }
 
         // Check if any output files exist (overwrite confirmation)
         if !self.overwrite_pending {
-            let existing: Vec<&String> = queue.iter().filter(|(_, out)| Path::new(out).exists()).map(|(_, out)| out).collect();
+            let existing: Vec<&String> = queue.iter().filter(|(_, out, _)| Path::new(out).exists()).map(|(_, out, _)| out).collect();
             if !existing.is_empty() {
                 self.overwrite_pending = true;
                 self.status = format!(
@@ -434,7 +438,7 @@ impl FileConverterApp {
             return;
         }
 
-        let (input, output) = self.batch_queue[self.batch_index].clone();
+        let (input, output, _target) = self.batch_queue[self.batch_index].clone();
         let preset = self.preset;
         let custom_quality = self.custom_quality;
         let strip_metadata = self.strip_metadata;
@@ -606,6 +610,44 @@ impl FileConverterApp {
             self.log(&format!("Output directory set to: {}", self.output_dir));
             self.mark_dirty();
         }
+    }
+
+    fn pick_input_folder(&mut self) {
+        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+            let dir = path.to_string_lossy().to_string();
+            self.add_folder(&dir);
+        }
+    }
+
+    fn add_folder(&mut self, dir: &str) {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(_) => {
+                self.log("Could not read folder");
+                return;
+            }
+        };
+        let mut files: Vec<String> = Vec::new();
+        for entry in entries.flatten() {
+            let path_str = entry.path().to_string_lossy().to_string();
+            let cat = crate::converter::file_category(&path_str);
+            if cat == "unknown" {
+                continue;
+            }
+            let ext = Path::new(&path_str).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            let supported = crate::converter::is_supported_output(&ext);
+            if supported {
+                files.push(path_str);
+            }
+        }
+        if files.is_empty() {
+            self.log("No supported media files found in folder");
+            return;
+        }
+        for f in &files {
+            self.set_input_and_suggest(f.clone());
+        }
+        self.status = format!("Added {} file(s) from folder", files.len());
     }
 }
 
@@ -791,11 +833,15 @@ impl eframe::App for FileConverterApp {
                                 if ui.add_enabled(!self.is_converting, egui::Button::new("Add Files…")).clicked() {
                                     self.pick_input();
                                 }
+                                if ui.add_enabled(!self.is_converting, egui::Button::new("Add Folder…")).clicked() {
+                                    self.pick_input_folder();
+                                }
                                 if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), egui::Button::new("Clear")).clicked() {
                                     self.input_paths.clear();
                                     self.output_dir.clear();
                                     self.last_dropped_path.clear();
                                     self.input_category = None;
+                                    self.file_targets.clear();
                                 }
                             });
                             ui.end_row();
