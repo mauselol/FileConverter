@@ -298,9 +298,12 @@ impl FileConverterApp {
         if self.input_paths.is_empty() {
             return;
         }
-        // Suggest output directory as the directory of the first input file
-        if let Some(parent) = Path::new(&self.input_paths[0]).parent() {
-            self.output_dir = parent.to_string_lossy().to_string();
+        // Suggest output directory as the directory of the first input file,
+        // but keep a directory the user has already chosen.
+        if self.output_dir.is_empty() {
+            if let Some(parent) = Path::new(&self.input_paths[0]).parent() {
+                self.output_dir = parent.to_string_lossy().to_string();
+            }
         }
         self.mark_dirty();
     }
