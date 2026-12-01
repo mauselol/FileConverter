@@ -204,6 +204,7 @@ fn build_audio_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_qu
         "aac" | "m4a" => "aac",
         "flac" => "flac",
         "ogg" => "libvorbis",
+        "opus" => "libopus",
         "wma" => "wmav2",
         "wav" => "pcm_s16le",
         _ => "copy",
