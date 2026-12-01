@@ -1,4 +1,4 @@
-use crate::converter::{convert_file, validate_paths, Preset};
+use crate::converter::{convert_file, Preset};
 use crate::ffmpeg::{find_ffmpeg, find_ffprobe};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +28,7 @@ const ALL_FORMATS: &[(&str, &str, &str)] = &[
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
 struct Settings {
     last_input_path: Option<String>,
+    last_output_dir: Option<String>,
     last_target_format: String,
     last_preset: String,
     show_images: bool,
@@ -72,12 +73,12 @@ impl Settings {
 enum Msg {
     Progress(f64),
     Status(String),
-    Finished(Result<(), String>),
+    BatchFinished(usize, Result<(), String>),
 }
 
 pub struct FileConverterApp {
-    input_path: String,
-    output_path: String,
+    input_paths: Vec<String>,
+    output_dir: String,
     target_format: String,
     preset: Preset,
     status: String,
@@ -100,6 +101,9 @@ pub struct FileConverterApp {
     settings_dirty: bool,
     custom_quality: u8,
     overwrite_pending: bool,
+    batch_queue: Vec<(String, String)>,
+    batch_index: usize,
+    batch_total: usize,
 }
 
 impl FileConverterApp {
@@ -117,15 +121,16 @@ impl FileConverterApp {
         } else {
             settings.last_target_format.clone()
         };
-        let input_path = settings.last_input_path.clone().unwrap_or_default();
+        let _input_path = settings.last_input_path.clone().unwrap_or_default();
         let show_images = settings.show_images;
         let show_videos = settings.show_videos;
         let show_audio = settings.show_audio;
         let custom_quality = settings.last_custom_quality;
+        let output_dir = settings.last_output_dir.clone().unwrap_or_default();
 
         Self {
-            input_path,
-            output_path: String::new(),
+            input_paths: vec![],
+            output_dir,
             target_format,
             preset,
             status: "Ready".to_string(),
@@ -148,6 +153,9 @@ impl FileConverterApp {
             settings_dirty: false,
             custom_quality,
             overwrite_pending: false,
+            batch_queue: Vec::new(),
+            batch_index: 0,
+            batch_total: 0,
         }
     }
 
@@ -160,10 +168,11 @@ impl FileConverterApp {
             return;
         }
         self.settings_dirty = false;
-        self.settings.last_input_path = if self.input_path.is_empty() {
+        self.settings.last_input_path = self.input_paths.first().cloned();
+        self.settings.last_output_dir = if self.output_dir.is_empty() {
             None
         } else {
-            Some(self.input_path.clone())
+            Some(self.output_dir.clone())
         };
         self.settings.last_target_format = self.target_format.clone();
         self.settings.last_preset = match self.preset {
@@ -206,19 +215,41 @@ impl FileConverterApp {
     }
 
     fn suggest_output(&mut self) {
-        if self.input_path.is_empty() {
+        if self.input_paths.is_empty() {
             return;
         }
-        self.output_path = crate::converter::suggest_output_path(&self.input_path, &self.target_format);
+        // Suggest output directory as the directory of the first input file
+        if let Some(parent) = Path::new(&self.input_paths[0]).parent() {
+            self.output_dir = parent.to_string_lossy().to_string();
+        }
         self.mark_dirty();
     }
 
     fn set_input_and_suggest(&mut self, path: String) {
-        self.input_path = path.clone();
+        if !self.input_paths.contains(&path) {
+            self.input_paths.push(path.clone());
+        }
         self.input_category = Some(crate::converter::file_category(&path));
         self.suggest_output();
         self.auto_select_format_for_file(&path);
-        self.log(&format!("Selected input: {}", self.input_path));
+        self.log(&format!("Added input: {}", file_name_lossy(&path)));
+    }
+
+    /// Suggest output path for a single file within the batch
+    fn suggest_output_for_file(&self, input_file: &str) -> String {
+        let stem = Path::new(input_file)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let ext = if self.target_format.starts_with('.') {
+            self.target_format.clone()
+        } else {
+            format!(".{}", self.target_format)
+        };
+        Path::new(&self.output_dir)
+            .join(format!("{}{}", stem, ext))
+            .to_string_lossy()
+            .to_string()
     }
 
     fn filtered_formats(&self) -> Vec<(&'static str, &'static str)> {
@@ -261,45 +292,85 @@ impl FileConverterApp {
     }
 
     fn start_conversion(&mut self) {
-        if let Err(e) = validate_paths(&self.input_path, &self.output_path) {
-            self.status = e;
+        if self.input_paths.is_empty() {
+            self.status = "Please select at least one input file".to_string();
+            return;
+        }
+        if self.output_dir.is_empty() {
+            self.status = "Please specify an output directory".to_string();
             return;
         }
 
-        // If output file already exists, ask for confirmation
-        if Path::new(&self.output_path).exists() && !self.overwrite_pending {
-            self.overwrite_pending = true;
-            self.status = format!("Output file exists. Click 'Convert File' again to overwrite.");
-            self.log(&format!("Output exists: {} — click Convert again to confirm overwrite", self.output_path));
-            return;
+        // Build batch queue: input -> output path pairs
+        let mut queue: Vec<(String, String)> = Vec::new();
+        for input in &self.input_paths {
+            let output = self.suggest_output_for_file(input);
+            queue.push((input.clone(), output));
+        }
+
+        // Check if any output files exist (overwrite confirmation)
+        if !self.overwrite_pending {
+            let existing: Vec<&String> = queue.iter().filter(|(_, out)| Path::new(out).exists()).map(|(_, out)| out).collect();
+            if !existing.is_empty() {
+                self.overwrite_pending = true;
+                self.status = format!(
+                    "{} output file(s) exist. Click 'Convert All' again to overwrite.",
+                    existing.len()
+                );
+                for out in existing {
+                    self.log(&format!("Output exists: {} — click Convert All to confirm overwrite", out));
+                }
+                return;
+            }
         }
         self.overwrite_pending = false;
 
-        let Some(ffmpeg) = &self.ffmpeg_path else {
+        if self.ffmpeg_path.is_none() {
             self.status = "ffmpeg not found on this system".to_string();
             self.log("✗ ffmpeg not found - cannot convert");
             return;
-        };
-        let Some(ffprobe) = &self.ffprobe_path else {
+        }
+        if self.ffprobe_path.is_none() {
             self.status = "ffprobe not found on this system".to_string();
             self.log("✗ ffprobe not found - cannot convert");
             return;
-        };
+        }
 
-        let input = self.input_path.clone();
-        let output = self.output_path.clone();
-        let preset = self.preset;
-        let custom_quality = self.custom_quality;
-        let ffmpeg_clone = ffmpeg.clone();
-        let ffprobe_clone = ffprobe.clone();
+        self.batch_queue = queue;
+        self.batch_index = 0;
+        self.batch_total = self.batch_queue.len();
+
         let cancel_flag = std::sync::Arc::new(AtomicBool::new(false));
         self.cancel_flag = Some(cancel_flag.clone());
         self.cancelling = false;
 
         self.is_converting = true;
         self.progress = 0.0;
-        self.status = "Converting...".to_string();
         self.last_repaint = Instant::now();
+
+        self.start_next_batch_file();
+    }
+
+    /// Starts converting the next file in the batch queue
+    fn start_next_batch_file(&mut self) {
+        if self.batch_index >= self.batch_queue.len() {
+            // All done
+            self.reset_after_conversion();
+            self.status = "Batch conversion complete".to_string();
+            self.progress = 100.0;
+            self.log("✓ All batch conversions finished");
+            self.mark_dirty();
+            return;
+        }
+
+        let (input, output) = self.batch_queue[self.batch_index].clone();
+        let preset = self.preset;
+        let custom_quality = self.custom_quality;
+        let ffmpeg_clone = self.ffmpeg_path.as_ref().unwrap().clone();
+        let ffprobe_clone = self.ffprobe_path.as_ref().unwrap().clone();
+        let cancel_flag = self.cancel_flag.as_ref().unwrap().clone();
+
+        self.status = format!("File {} of {}: {}", self.batch_index + 1, self.batch_total, file_name_lossy(&input));
         self.log(&format!(
             "Starting: {} → {}",
             file_name_lossy(&input),
@@ -309,6 +380,7 @@ impl FileConverterApp {
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
 
+        let app_batch_index = self.batch_index;
         thread::spawn(move || {
             let mut on_progress = |pct: f64, line: &str| {
                 if cancel_flag.load(Ordering::Relaxed) {
@@ -335,7 +407,7 @@ impl FileConverterApp {
             );
 
             if !cancel_flag.load(Ordering::Relaxed) {
-                let _ = tx.send(Msg::Finished(result));
+                let _ = tx.send(Msg::BatchFinished(app_batch_index, result));
             } else {
                 let _ = tx.send(Msg::Status("Cancelled".to_string()));
             }
@@ -359,6 +431,9 @@ impl FileConverterApp {
         self.cancel_flag = None;
         self.rx = None;
         self.overwrite_pending = false;
+        self.batch_queue.clear();
+        self.batch_index = 0;
+        self.batch_total = 0;
     }
 
     fn handle_drag_and_drop(&mut self, ctx: &egui::Context) {
@@ -431,43 +506,25 @@ impl FileConverterApp {
     }
 
     fn pick_input(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
+        if let Some(paths) = rfd::FileDialog::new()
             .add_filter("Supported files", &[
                 "jpg", "jpeg", "png", "webp", "bmp", "tiff", "gif",
                 "mp4", "mkv", "webm", "avi", "mov",
                 "mp3", "wav", "flac", "ogg",
             ])
             .add_filter("All files", &["*"])
-            .pick_file()
+            .pick_files()
         {
-            self.set_input_and_suggest(path.to_string_lossy().to_string());
+            for path in paths {
+                self.set_input_and_suggest(path.to_string_lossy().to_string());
+            }
         }
     }
 
     fn pick_output(&mut self) {
-        let mut dialog = rfd::FileDialog::new();
-        let ext = &self.target_format;
-        dialog = match ext.as_str() {
-            "png" => dialog.add_filter("PNG Image", &["png"]),
-            "jpg" | "jpeg" => dialog.add_filter("JPEG Image", &["jpg", "jpeg"]),
-            "webp" => dialog.add_filter("WEBP Image", &["webp"]),
-            "bmp" => dialog.add_filter("BMP Image", &["bmp"]),
-            "mp4" => dialog.add_filter("MP4 Video", &["mp4"]),
-            "mkv" => dialog.add_filter("Matroska Video", &["mkv"]),
-            "webm" => dialog.add_filter("WebM Video", &["webm"]),
-            "avi" => dialog.add_filter("AVI Video", &["avi"]),
-            "mov" => dialog.add_filter("QuickTime Video", &["mov"]),
-            "mp3" => dialog.add_filter("MP3 Audio", &["mp3"]),
-            "wav" => dialog.add_filter("WAV Audio", &["wav"]),
-            "flac" => dialog.add_filter("FLAC Audio", &["flac"]),
-            "ogg" => dialog.add_filter("OGG Audio", &["ogg"]),
-            _ => dialog.add_filter("All files", &["*"]),
-        };
-        dialog = dialog.set_file_name(&self.output_path);
-
-        if let Some(path) = dialog.save_file() {
-            self.output_path = path.to_string_lossy().to_string();
-            self.log(&format!("Output set to: {}", self.output_path));
+        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+            self.output_dir = path.to_string_lossy().to_string();
+            self.log(&format!("Output directory set to: {}", self.output_dir));
             self.mark_dirty();
         }
     }
@@ -479,6 +536,7 @@ impl eframe::App for FileConverterApp {
 
         if let Some(rx) = self.rx.take() {
             let mut finished = false;
+            let mut rx_reinserted = false;
             loop {
                 match rx.try_recv() {
                     Ok(Msg::Progress(pct)) => {
@@ -487,24 +545,38 @@ impl eframe::App for FileConverterApp {
                     Ok(Msg::Status(s)) => {
                         self.status = s;
                     }
-                    Ok(Msg::Finished(result)) => {
-                        finished = true;
-                        self.reset_after_conversion();
+                    Ok(Msg::BatchFinished(batch_idx, result)) => {
                         if self.cancelling {
                             self.status = "Cancelled".to_string();
-                            self.log("Conversion cancelled");
+                            self.log("Batch conversion cancelled");
                             self.cancelling = false;
+                            self.reset_after_conversion();
                         } else {
                             match result {
                                 Ok(()) => {
-                                    self.status = "Conversion complete".to_string();
-                                    self.progress = 100.0;
-                                    self.log("✓ Conversion finished successfully");
+                                    self.log(&format!(
+                                        "✓ File {} of {} finished",
+                                        batch_idx + 1,
+                                        self.batch_total
+                                    ));
                                 }
                                 Err(e) => {
-                                    self.status = "Conversion failed".to_string();
-                                    self.log(&format!("✗ {}", e));
+                                    self.log(&format!("✗ File {} failed: {}", batch_idx + 1, e));
                                 }
+                            }
+                            // Move to next file in batch
+                            self.batch_index += 1;
+                            if self.batch_index < self.batch_queue.len() {
+                                self.start_next_batch_file();
+                                rx_reinserted = true;
+                                break;
+                            } else {
+                                // All done
+                                self.reset_after_conversion();
+                                self.status = "Batch conversion complete".to_string();
+                                self.progress = 100.0;
+                                self.log("✓ All batch conversions finished");
+                                finished = true;
                             }
                         }
                         self.mark_dirty();
@@ -517,7 +589,7 @@ impl eframe::App for FileConverterApp {
                     }
                 }
             }
-            if !finished {
+            if !finished && !rx_reinserted {
                 self.rx = Some(rx);
             }
         }
@@ -589,14 +661,24 @@ impl eframe::App for FileConverterApp {
                         ui.separator();
 
                         egui::Grid::new("form").num_columns(2).spacing([20.0, 10.0]).show(ui, |ui| {
-                            ui.label("Input file:");
+                            ui.label("Input files:");
                             ui.horizontal(|ui| {
-                                ui.add_enabled(
-                                    !self.is_converting,
-                                    egui::TextEdit::singleline(&mut self.input_path).desired_width(350.0),
-                                );
-                                if ui.add_enabled(!self.is_converting, egui::Button::new("Browse…")).clicked() {
+                                if self.input_paths.is_empty() {
+                                    ui.label(egui::RichText::new("No files selected").small().color(egui::Color32::from_rgb(150, 150, 150)));
+                                } else {
+                                    for (i, path) in self.input_paths.iter().enumerate() {
+                                        ui.label(egui::RichText::new(format!("{}", file_name_lossy(path))).small());
+                                        if i < self.input_paths.len() - 1 {
+                                            ui.label(egui::RichText::new(",").small());
+                                        }
+                                    }
+                                }
+                                if ui.add_enabled(!self.is_converting, egui::Button::new("Add Files…")).clicked() {
                                     self.pick_input();
+                                }
+                                if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), egui::Button::new("Clear")).clicked() {
+                                    self.input_paths.clear();
+                                    self.output_dir.clear();
                                 }
                             });
                             ui.end_row();
@@ -669,11 +751,11 @@ impl eframe::App for FileConverterApp {
                             );
                             ui.end_row();
 
-                            ui.label("Output file:");
+                            ui.label("Output directory:");
                             ui.horizontal(|ui| {
                                 ui.add_enabled(
                                     !self.is_converting,
-                                    egui::TextEdit::singleline(&mut self.output_path).desired_width(350.0),
+                                    egui::TextEdit::singleline(&mut self.output_dir).desired_width(350.0),
                                 );
                                 if ui.add_enabled(!self.is_converting, egui::Button::new("Browse…")).clicked() {
                                     self.pick_output();
@@ -684,12 +766,17 @@ impl eframe::App for FileConverterApp {
 
                         ui.separator();
 
-                        let mut convert_btn = egui::Button::new("Convert File").fill(egui::Color32::from_rgb(0, 150, 255));
+                        let btn_label = if self.batch_total > 1 {
+                            format!("Convert All ({} files)", self.batch_total)
+                        } else {
+                            "Convert File".to_string()
+                        };
+                        let mut convert_btn = egui::Button::new(btn_label).fill(egui::Color32::from_rgb(0, 150, 255));
                         if self.overwrite_pending {
                             convert_btn = convert_btn.fill(egui::Color32::from_rgb(200, 50, 50));
-                            ui.label(egui::RichText::new("⚠️ Output file exists — click Convert again to overwrite").color(egui::Color32::from_rgb(255, 100, 100)));
+                            ui.label(egui::RichText::new("⚠️ Output file(s) exist — click Convert again to overwrite").color(egui::Color32::from_rgb(255, 100, 100)));
                         }
-                        if ui.add_enabled(!self.is_converting, convert_btn).clicked() {
+                        if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), convert_btn).clicked() {
                             self.start_conversion();
                         }
 
