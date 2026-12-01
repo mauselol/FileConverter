@@ -410,7 +410,7 @@ impl FileConverterApp {
             if !cancel_flag.load(Ordering::Relaxed) {
                 let _ = tx.send(Msg::BatchFinished(app_batch_index, result));
             } else {
-                let _ = tx.send(Msg::Status("Cancelled".to_string()));
+                let _ = tx.send(Msg::BatchFinished(app_batch_index, Err("Cancelled".to_string())));
             }
         });
     }
