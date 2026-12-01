@@ -1,5 +1,6 @@
 use crate::converter::{convert_file, Preset};
 use crate::ffmpeg::{find_ffmpeg, find_ffprobe};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -93,7 +94,7 @@ pub struct FileConverterApp {
     cancel_flag: Option<std::sync::Arc<AtomicBool>>,
     last_repaint: Instant,
     settings: Settings,
-    last_dropped_path: Option<String>,
+    last_dropped_path: HashSet<String>,
     show_images: bool,
     show_videos: bool,
     show_audio: bool,
@@ -145,7 +146,7 @@ impl FileConverterApp {
             cancel_flag: None,
             last_repaint: Instant::now(),
             settings,
-            last_dropped_path: None,
+            last_dropped_path: HashSet::new(),
             show_images,
             show_videos,
             show_audio,
@@ -446,8 +447,7 @@ impl FileConverterApp {
         for file in hovered {
             if let Some(path) = &file.path {
                 let path_str = path.to_string_lossy().to_string();
-                if self.last_dropped_path.as_ref() != Some(&path_str) && path.is_file() {
-                    self.last_dropped_path = Some(path_str.clone());
+                if path.is_file() && self.last_dropped_path.insert(path_str.clone()) {
                     // set_input_and_suggest calls auto_select_format_for_file internally;
                     // do not call it twice with stale input_category.
                     self.set_input_and_suggest(path_str);
