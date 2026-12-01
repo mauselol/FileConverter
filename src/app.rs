@@ -580,13 +580,18 @@ impl FileConverterApp {
         } else {
             egui::Color32::from_rgba_premultiplied(30, 40, 55, 100)
         };
+        let t = _ctx.input(|i| i.time) as f32;
+        let pulse = 0.55 + 0.45 * (0.5 + 0.5 * (t * 2.0).fract());
         let border = if is_hovering {
-            egui::Stroke::new(2.0_f32, ui_accent())
+            egui::Stroke::new(2.0_f32, egui::Color32::from_rgba_premultiplied(0, 150, 255, (pulse * 255.0) as u8))
         } else {
-            egui::Stroke::new(1.0_f32, ui_border())
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_premultiplied(60, 70, 90, (0.85 * 255.0) as u8))
         };
 
         painter.rect_filled(rect, 12.0, bg);
+        if is_hovering {
+            painter.rect_filled(rect, 12.0, egui::Color32::from_rgba_premultiplied(0, 150, 255, 45));
+        }
         painter.rect_stroke(rect, 12.0, border);
 
         ui.vertical_centered(|ui| {
@@ -764,6 +769,11 @@ impl eframe::App for FileConverterApp {
             })
             .show(ctx, |ui| {
             ui.horizontal(|ui| {
+                let logo_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(26.0, 26.0));
+                let painter = ui.painter();
+                painter.rect_filled(logo_rect, 7.0, ui_accent());
+                painter.rect_stroke(logo_rect, 7.0, egui::Stroke::new(1.0_f32, ui_border()));
+                ui.add_space(8.0);
                 ui.heading("File Converter");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(10.0);
@@ -815,6 +825,9 @@ impl eframe::App for FileConverterApp {
                 ..Default::default()
             })
             .show(ctx, |ui| {
+            // Ambient subtle background
+            ui.painter().rect_filled(ui.max_rect(), 12.0, egui::Color32::from_rgb(20, 23, 32));
+
             // Wrap everything in a ScrollArea so content scrolls when window is small
             egui::ScrollArea::vertical()
                 .id_salt("main_scroll")
@@ -1019,7 +1032,11 @@ impl eframe::App for FileConverterApp {
                             convert_btn = convert_btn.fill(egui::Color32::from_rgb(200, 50, 50));
                             ui.label(egui::RichText::new("⚠️ Output file(s) exist — click Convert again to overwrite").color(ui_error()));
                         }
-                        if ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), convert_btn).clicked() {
+                        let convert_resp = ui.add_enabled(!self.is_converting && !self.input_paths.is_empty(), convert_btn);
+                        if convert_resp.hovered() {
+                            ui.painter().rect_filled(convert_resp.rect, 8.0, egui::Color32::from_rgba_premultiplied(0, 150, 255, 60));
+                        }
+                        if convert_resp.clicked() {
                             self.start_conversion();
                         }
 
@@ -1027,12 +1044,27 @@ impl eframe::App for FileConverterApp {
                             if ui.add(egui::Button::new("Cancel Conversion").fill(ui_error())).clicked() {
                                 self.cancel_conversion();
                             }
+                            ui.label(egui::RichText::new("Press Esc to cancel").small().color(egui::Color32::from_rgb(150, 150, 150)));
                         }
 
                         if self.is_converting {
                             ui.add_space(10.0);
-                            ui.add(egui::ProgressBar::new(self.progress).fill(ui_accent()).show_percentage());
+                            let progress_resp = ui.add(egui::ProgressBar::new(self.progress).fill(ui_accent()).show_percentage());
+                            let painter = ui.painter();
+                            let rect = progress_resp.rect;
+                            let fill_w = rect.width() * self.progress.clamp(0.0, 1.0);
+                            let fill_rect = egui::Rect::from_min_size(rect.min, egui::vec2(fill_w, rect.height()));
+                            let t = ctx.input(|i| i.time) as f32;
+                            let phase = (t * 2.0).fract();
+                            let shimmer_a = (phase * 2.0).min(1.0) * 0.25;
+                            if fill_w > 0.0 {
+                                painter.rect_filled(fill_rect, 6.0, egui::Color32::from_rgba_premultiplied(255, 255, 255, (shimmer_a * 255.0) as u8));
+                            }
                             ui.spinner();
+                            let (pill_rect, _) = ui.allocate_exact_size(egui::vec2(240.0, 28.0), egui::Sense::hover());
+                            let pill_painter = ui.painter();
+                            pill_painter.rect_filled(pill_rect, 14.0, egui::Color32::from_rgba_premultiplied(0, 150, 255, 40));
+                            pill_painter.rect_stroke(pill_rect, 14.0, egui::Stroke::new(1.0_f32, ui_border()));
                             ui.label(&self.status);
                         }
 
@@ -1044,7 +1076,8 @@ impl eframe::App for FileConverterApp {
                             .max_height(150.0)
                             .show(ui, |ui| {
                                 for entry in &self.log {
-                                    ui.label(egui::RichText::new(entry).small().monospace());
+                                    let entry_color = if entry.contains('✓') { ui_success() } else if entry.contains('✗') { ui_error() } else { egui::Color32::from_rgb(150, 150, 150) };
+                                    ui.label(egui::RichText::new(entry).small().monospace().color(entry_color));
                                 }
                             });
                     });
