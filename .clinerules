@@ -1,0 +1,17 @@
+# Project rules
+- Rust project, eframe/egui 0.29.1, ffmpeg based. You CAN run cargo and shell commands.
+- Make changes only when the user explicitly asks for a code change. When asked, use the editing tools directly and do not ask for further confirmation.
+- Do not edit converter.rs or ffmpeg.rs unless I ask.
+- Do not upgrade eframe/egui. Check the egui 0.29.1 source in C:\Users\Marius\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\egui-0.29.1\src before using an egui API you are unsure about. Never invent APIs.
+- Do not edit files with PowerShell string commands (it mangles $ and quotes). Use the file write/edit tool and read edited lines back to check them.
+- Never write a backslash before a double quote in Rust code.
+- Fix one or two compile errors, then rebuild. Do not fix everything blind.
+- Only claim something works after running it and seeing the result.
+- Always open the program (target\release\fileconverterrust.exe) so I can test it after fixing compile errors.
+- NEVER push to github before i say so.
+- Keep replies short. Do not repeat file contents back unless I ask. Do not re-read files you have already read in this task.
+
+## OpenToken MCP Mandatory Rules
+- The `opentoken wrap` CLI command is BROKEN on this system. DO NOT attempt to use it.
+- You MUST ALWAYS use the `opentoken_transform` MCP tool to compress the output of EVERY terminal command before reading it.
+- Never output raw terminal results directly to the user. Run the command, pass the raw output to `opentoken_transform`, and then read the compressed result.

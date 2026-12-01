@@ -200,12 +200,13 @@ fn build_audio_args(args: &mut Vec<String>, ext: &str, preset: Preset, custom_qu
         "flac" => "flac",
         "ogg" => "libvorbis",
         "wma" => "wmav2",
+        "wav" => "pcm_s16le",
         _ => "copy",
     };
     args.push("-c:a".to_string());
     args.push(codec.to_string());
     // Audio quality via -q:a for codecs that support it
-    if codec != "copy" && codec != "flac" {
+    if codec != "copy" && codec != "flac" && codec != "pcm_s16le" {
         let q = match preset {
             Preset::Small => 4,
             Preset::Medium => 6,

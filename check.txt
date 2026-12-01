@@ -1,0 +1,3 @@
+    Checking eframe v0.29.1
+    Checking fileconverterrust v0.1.0 (C:\Users\Marius\Documents\Default Project\FileConverterRust)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.76s
