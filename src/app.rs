@@ -268,7 +268,10 @@ impl FileConverterApp {
 
     fn auto_select_format_for_file(&mut self, path: &str) {
         let input_cat = crate::converter::file_category(path);
-        let available = self.filtered_formats_for_category(input_cat);
+        let mut available = self.filtered_formats_for_category(input_cat);
+        if available.is_empty() {
+            available = self.filtered_formats();
+        }
         if let Some((first_ext, _)) = available.first() {
             if self.target_format != *first_ext {
                 self.target_format = first_ext.to_string();
