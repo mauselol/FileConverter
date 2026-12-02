@@ -786,22 +786,27 @@ impl eframe::App for FileConverterApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(10.0);
                     ui.checkbox(&mut self.show_audio, "🔊 Audio")
+                        .on_hover_text("Include audio track when converting videos")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.skip_existing, "⏭ Skip existing")
+                        .on_hover_text("Skip conversion if the output file already exists")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.strip_metadata, "🧹 Strip metadata")
+                        .on_hover_text("Strip metadata from converted files")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.two_pass, "🔁 Two-pass encoding")
+                        .on_hover_text("Use two-pass encoding for better quality")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.use_hw, "⚙️ Hardware acceleration")
+                        .on_hover_text("Use hardware-accelerated encoder")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
@@ -809,10 +814,12 @@ impl eframe::App for FileConverterApp {
                     ui.add_enabled(!self.is_converting, egui::TextEdit::singleline(&mut self.hw_accel).desired_width(150.0));
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.show_videos, "🎬 Video")
+                        .on_hover_text("Show video format options")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(6.0);
                     ui.checkbox(&mut self.show_images, "🖼️ Image")
+                        .on_hover_text("Show image format options")
                         .changed()
                         .then(|| self.mark_dirty());
                     ui.add_space(10.0);
