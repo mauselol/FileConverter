@@ -1,64 +1,450 @@
-import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
+﻿import { VerticalBox, HorizontalBox, LineEdit, Button, ScrollView, ProgressIndicator, Slider, ComboBox } from "std-widgets.slint";
+
+// ---- Design tokens (single source of truth) ----
+export global Theme {
+    in-out property <color> bg: #12141b;
+    in-out property <color> surface: #1a1e28;
+    in-out property <color> surface_hover: #222833;
+    in-out property <color> border: #282e3c;
+    in-out property <color> border_focus: #0096ff;
+    in-out property <color> accent: #0096ff;
+    in-out property <color> accent_hover: #007acc;
+    in-out property <color> text: #e2e8f0;
+    in-out property <color> text_muted: #94a3b8;
+    in-out property <color> text_dim: #64748b;
+    in-out property <color> success: #2ecc71;
+    in-out property <color> error: #ff5c5c;
+    in-out property <color> warn: #f59e0b;
+    in-out property <length> radius: 11px;
+    in-out property <length> radius_sm: 6px;
+    in-out property <length> spacing: 14px;
+    in-out property <length> spacing_sm: 8px;
+    in-out property <length> card_pad: 16px;
+    in-out property <length> content_max_width: 640px;
+}
+
+// ---- File data model (fake data for Phase 2) ----
+struct FileData {
+    name: string,
+    size: string,
+    format: string,
+    progress: float,
+    status: string,
+}
+
+// ============ Reusable sub-components (defined FIRST) ============
+
+export component PresetBtn inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> active: false;
+    in property <bool> hovered: false;
+    callback clicked;
+
+    width: 64px;
+    height: 30px;
+    background: active ? Theme.accent : (hovered ? Theme.surface_hover : Theme.surface);
+    border-radius: Theme.radius_sm;
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.active = true; root.clicked(); }
+    }
+
+    Text {
+        text: root.text;
+        font-size: 12px;
+        color: active ? #ffffff : Theme.text;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component FileCard inherits Rectangle {
+    in property <string> name;
+    in property <string> size;
+    in property <string> format;
+    in property <float> progress;
+    in property <string> status;
+    in property <bool> converting: false;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius;
+    width: 100%;
+    height: 56px;
+
+    HorizontalBox {
+        spacing: Theme.spacing_sm;
+        width: parent.width;
+        height: parent.height;
+        padding: Theme.spacing_sm;
+
+        VerticalBox {
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: root.name;
+                font-size: 13px;
+                color: Theme.text;
+                width: 140px;
+            }
+            Text {
+                text: root.size;
+                font-size: 11px;
+                color: Theme.text_muted;
+            }
+        }
+
+        Rectangle { width: 100%; height: 0px; }
+
+        HorizontalBox {
+            spacing: Theme.spacing_sm;
+            alignment: center;
+            ComboBox {
+                width: 90px;
+            }
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                background: Theme.border;
+                border-radius: Theme.radius_sm;
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => { /* wired in Phase 3 */ }
+                }
+                Text {
+                    text: "✕";
+                    font-size: 12px;
+                    color: Theme.text_muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Progress bar at bottom
+    Rectangle {
+        background: Theme.border;
+        border-radius: 3px;
+        width: 100%;
+        height: 4px;
+        y: 52px;
+        Rectangle {
+            background: root.status == "done" ? Theme.success : (root.status == "failed" ? Theme.error : Theme.accent);
+            border-radius: 3px;
+            width: root.progress * parent.width;
+            height: parent.height;
+        }
+    }
+}
+
+// ============ Main Window ============
 
 export component MainWindow inherits Window {
     width: 760px;
     height: 680px;
     title: "File Converter";
 
+    property <bool> converting: false;
+    property <bool> log_expanded: false;
+
+    property <[FileData]> files: [
+        { name: "vacation.jpg", size: "2.4 MB", format: "png", progress: 0.00, status: "waiting" },
+        { name: "document.pdf", size: "1.1 MB", format: "webp", progress: 0.65, status: "converting" },
+        { name: "photo.png", size: "5.2 MB", format: "jpg", progress: 1.00, status: "done" },
+        { name: "video.mp4", size: "45 MB", format: "mkv", progress: 0.00, status: "failed" },
+    ];
+
+    property <string> ffmpeg_status: "ready";
+    property <string> quality_preset: "Medium";
+    property <float> quality_value: 55.0;
+    property <string> output_dir: "";
+
     Rectangle {
-        background: #12141b;
+        background: Theme.bg;
         width: parent.width;
         height: parent.height;
 
         VerticalBox {
-            spacing: 12px;
-            padding: 16px;
             width: parent.width;
             height: parent.height;
+            padding: 16px;
+            spacing: Theme.spacing;
+            alignment: center;
 
-            // Header
-            HorizontalBox {
-                width: parent.width;
-                spacing: 8px;
-                Text {
-                    text: "File Converter";
-                    font-size: 24px;
-                    color: #ffffff;
-                }
-                Text {
-                    text: "Ready";
-                    font-size: 12px;
-                    color: #94a3b8;
-                }
-            }
+            VerticalBox {
+                width: Theme.content_max_width;
+                height: parent.height;
+                spacing: Theme.spacing;
 
-            // Empty-state card
-            Rectangle {
-                background: #1a1e28;
-                width: parent.width;
-                height: 180px;
-                border-radius: 10px;
-                VerticalBox {
-                    alignment: center;
-                    spacing: 8px;
-                    padding: 24px;
+                // ---------- Header ----------
+                HorizontalBox {
                     width: parent.width;
-                    height: parent.height;
+                    spacing: 8px;
+
                     Text {
-                        text: "No files added yet";
-                        color: #e2e8f0;
-                        font-size: 16px;
+                        text: "File Converter";
+                        font-size: 24px;
+                        font-weight: 700;
+                        color: Theme.text;
                     }
-                    Text {
-                        text: "Drop files here or click to browse";
-                        color: #94a3b8;
-                        font-size: 13px;
+
+                    Rectangle {
+                        width: 100%;
+                        height: 0px;
                     }
+
+                    Rectangle {
+                        background: root.ffmpeg_status == "ready" ? Theme.success : Theme.error;
+                        border-radius: Theme.radius_sm;
+                        padding: 4px;
+                        HorizontalBox {
+                            spacing: 6px;
+                            Text {
+                                text: "ffmpeg";
+                                font-size: 11px;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: root.ffmpeg_status;
+                                font-size: 11px;
+                                color: Theme.text_muted;
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Drop zone ----------
+                Rectangle {
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius;
+                    width: parent.width;
+                    height: 150px;
+                    VerticalBox {
+                        alignment: center;
+                        spacing: Theme.spacing_sm;
+                        width: parent.width;
+                        height: parent.height;
+                        Text {
+                            text: "Drop files here or click to browse";
+                            font-size: 15px;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: "Images · Video · Audio";
+                            font-size: 12px;
+                            color: Theme.text_muted;
+                        }
+                        Button {
+                            text: "Browse Files";
+                            width: 120px;
+                            height: 32px;
+                            clicked => { /* wired in Phase 3 */ }
+                        }
+                    }
+                }
+
+                // Spacer
+                Rectangle { width: 100%; height: 0px; }
+
+                // ---------- Settings card ----------
+                Rectangle {
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius;
+                    width: parent.width;
+                    VerticalBox {
+                        padding: Theme.card_pad;
+                        spacing: Theme.spacing;
+                        width: parent.width;
+
+                        HorizontalBox {
+                            spacing: Theme.spacing_sm;
+                            width: parent.width;
+                            Text {
+                                text: "Quality preset";
+                                font-size: 13px;
+                                color: Theme.text_muted;
+                            }
+                            Rectangle { width: 100%; height: 0px; }
+                            for p in [ "Small", "Medium", "High", "Max", "Custom" ] : PresetBtn {
+                                text: p;
+                                active: (root.quality_preset == p);
+                                clicked => { /* wired in Phase 3 */ };
+                            }
+                        }
+
+                        HorizontalBox {
+                            spacing: Theme.spacing_sm;
+                            width: parent.width;
+                            Text {
+                                text: root.quality_preset == "Custom" ? "Quality (0-100):" : "Quality:";
+                                font-size: 13px;
+                                color: Theme.text_muted;
+                                width: 120px;
+                            }
+                            Slider {
+                                width: 100%;
+                                minimum: 0.0;
+                                maximum: 100.0;
+                                value: root.quality_value;
+                                enabled: root.quality_preset == "Custom";
+                            }
+                            Text {
+                                text: "{root.quality_value}";
+                                font-size: 13px;
+                                color: Theme.text;
+                                width: 30px;
+                            }
+                        }
+
+                        HorizontalBox {
+                            spacing: Theme.spacing_sm;
+                            width: parent.width;
+                            Text {
+                                text: "Output folder";
+                                font-size: 13px;
+                                color: Theme.text_muted;
+                                width: 120px;
+                            }
+                            LineEdit {
+                                text: root.output_dir;
+                                placeholder-text: "Select output folder…";
+                                width: 100%;
+                                enabled: !root.converting;
+                            }
+                            Button {
+                                text: "Browse…";
+                                width: 80px;
+                                height: 32px;
+                                enabled: !root.converting;
+                                clicked => { /* wired in Phase 3 */ }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { width: 100%; height: 0px; }
+
+                // ---------- Files label ----------
+                Text {
+                    text: "Files";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    width: parent.width;
+                }
+
+                // ---------- File list ----------
+                ScrollView {
+                    width: parent.width;
+                    height: 220px;
+                    VerticalBox {
+                        spacing: Theme.spacing_sm;
+                        width: parent.width;
+
+                        for file in root.files : FileCard {
+                            name: file.name;
+                            size: file.size;
+                            format: file.format;
+                            progress: file.progress;
+                            status: file.status;
+                            converting: root.converting;
+                        }
+                    }
+                }
+
+                // ---------- Bottom bar ----------
+                HorizontalBox {
+                    width: parent.width;
+                    spacing: Theme.spacing;
+                    alignment: center;
+
                     Button {
-                        text: "Browse Files";
-                        width: 120px;
-                        height: 32px;
-                        clicked => { /* wired from Rust in a later phase */ }
+                        text: "Cancel";
+                        width: 100px;
+                        height: 40px;
+                        enabled: root.converting;
+                        clicked => { /* wired in Phase 3 */ }
+                    }
+
+                    Rectangle { width: 100%; height: 0px; }
+
+                    Button {
+                        text: root.files.length > 1 ? "Convert All (" + root.files.length + ")" : "Convert File";
+                        width: 200px;
+                        height: 44px;
+                        enabled: root.files.length > 0 && !root.converting;
+                        clicked => { /* wired in Phase 3 */ }
+                    }
+                }
+
+                // Overall progress
+                HorizontalBox {
+                    width: parent.width;
+                    spacing: Theme.spacing_sm;
+                    Text {
+                        text: "Overall";
+                        font-size: 12px;
+                        color: Theme.text_muted;
+                        width: 50px;
+                    }
+                    ProgressIndicator {
+                        width: 100%;
+                        height: 8px;
+                        progress: 0.5;
+                    }
+                    Text {
+                        text: "File 2 of 4";
+                        font-size: 12px;
+                        color: Theme.text_muted;
+                        width: 70px;
+                    }
+                }
+
+                // ---------- Collapsible log ----------
+                HorizontalBox {
+                    width: parent.width;
+                    Text {
+                        text: "Log";
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Rectangle { width: 100%; height: 0px; }
+                    Button {
+                        text: root.log_expanded ? "^" : "v";
+                        width: 28px;
+                        height: 28px;
+                        clicked => { root.log_expanded = !root.log_expanded; }
+                    }
+                }
+
+                Rectangle {
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius;
+                    width: parent.width;
+                    height: root.log_expanded ? 120px : 0px;
+                    clip: true;
+                    ScrollView {
+                        width: parent.width;
+                        height: parent.height;
+                        Text {
+                            text: "[10:00] Ready\n[10:01] Added vacation.jpg\n[10:02] Added document.pdf";
+                            font-size: 12px;
+                            color: Theme.text_muted;
+                        }
                     }
                 }
             }
