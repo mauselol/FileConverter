@@ -11,8 +11,9 @@
 - [x] Remove dead code
 
 ## Phase 2 — Batch & output
-- [ ] Skip already-converted files
-- [ ] Output folder templates / rename patterns
+- [x] Skip already-converted files
+- [x] Output folder templates / rename patterns
+- [ ] Fix: huge empty space between file names when listing many files
 - [ ] Preserve folder structure
 - [ ] Queue management (remove/reorder)
 
