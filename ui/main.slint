@@ -1,0 +1,67 @@
+import { VerticalBox, HorizontalBox, Button } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    width: 760px;
+    height: 680px;
+    title: "File Converter";
+
+    Rectangle {
+        background: #12141b;
+        width: parent.width;
+        height: parent.height;
+
+        VerticalBox {
+            spacing: 12px;
+            padding: 16px;
+            width: parent.width;
+            height: parent.height;
+
+            // Header
+            HorizontalBox {
+                width: parent.width;
+                spacing: 8px;
+                Text {
+                    text: "File Converter";
+                    font-size: 24px;
+                    color: #ffffff;
+                }
+                Text {
+                    text: "Ready";
+                    font-size: 12px;
+                    color: #94a3b8;
+                }
+            }
+
+            // Empty-state card
+            Rectangle {
+                background: #1a1e28;
+                width: parent.width;
+                height: 180px;
+                border-radius: 10px;
+                VerticalBox {
+                    alignment: center;
+                    spacing: 8px;
+                    padding: 24px;
+                    width: parent.width;
+                    height: parent.height;
+                    Text {
+                        text: "No files added yet";
+                        color: #e2e8f0;
+                        font-size: 16px;
+                    }
+                    Text {
+                        text: "Drop files here or click to browse";
+                        color: #94a3b8;
+                        font-size: 13px;
+                    }
+                    Button {
+                        text: "Browse Files";
+                        width: 120px;
+                        height: 32px;
+                        clicked => { /* wired from Rust in a later phase */ }
+                    }
+                }
+            }
+        }
+    }
+}

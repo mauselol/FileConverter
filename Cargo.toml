@@ -12,3 +12,12 @@ regex-lite = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
+slint = "1.19.1"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[[bin]]
+name = "fileconverterrust-slint"
+path = "src/main_slint.rs"
+required-features = []
