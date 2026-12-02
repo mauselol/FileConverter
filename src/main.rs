@@ -4,7 +4,7 @@ mod app;
 mod converter;
 mod ffmpeg;
 
-use app::FileConverterApp;
+use app::{ALL_FORMATS, FileConverterApp};
 use eframe::egui;
 
 fn register_context_menu() {
@@ -12,22 +12,27 @@ fn register_context_menu() {
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("fileconverterrust.exe").to_string_lossy().to_string()))
         .unwrap_or_default();
-    let cmd_args = vec![
-        "add".to_string(),
-        r"HKCU\Software\Classes\*\shell\File Converter\command".to_string(),
-        "/ve".to_string(),
-        format!("\"{}\" \"%1\"", exe_path),
-        "/f".to_string(),
-    ];
-    let _ = std::process::Command::new("reg").args(cmd_args).output();
-    let title_args = vec![
-        "add".to_string(),
-        r"HKCU\Software\Classes\*\shell\File Converter".to_string(),
-        "/ve".to_string(),
-        "Convert with File Converter".to_string(),
-        "/f".to_string(),
-    ];
-    let _ = std::process::Command::new("reg").args(title_args).output();
+    for (ext, _, _) in ALL_FORMATS {
+        let cmd_key = format!(r"HKCU\Software\Classes\.{ext}\shell\File Converter\command");
+        let cmd_args = vec![
+            "add".to_string(),
+            cmd_key.clone(),
+            "/ve".to_string(),
+            "/d".to_string(),
+            format!("\"{}\" \"%1\"", exe_path),
+            "/f".to_string(),
+        ];
+        let _ = std::process::Command::new("reg").args(cmd_args).output();
+        let title_key = format!(r"HKCU\Software\Classes\.{ext}\shell\File Converter");
+        let title_args = vec![
+            "add".to_string(),
+            title_key.clone(),
+            "/ve".to_string(),
+            "Convert with File Converter".to_string(),
+            "/f".to_string(),
+        ];
+        let _ = std::process::Command::new("reg").args(title_args).output();
+    }
 }
 
 fn main() -> eframe::Result {

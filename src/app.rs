@@ -17,7 +17,7 @@ fn ui_button() -> egui::Color32 { egui::Color32::from_rgb(48, 54, 70) }
 fn ui_success() -> egui::Color32 { egui::Color32::from_rgb(46, 204, 113) }
 
 // Shared format definitions: (extension, label, category)
-const ALL_FORMATS: &[(&str, &str, &str)] = &[
+pub(crate) const ALL_FORMATS: &[(&str, &str, &str)] = &[
     ("png", "Image → PNG", "image"),
     ("jpg", "Image → JPG", "image"),
     ("webp", "Image → WEBP", "image"),
