@@ -2,6 +2,7 @@
 
 mod app;
 mod converter;
+mod engine;
 mod ffmpeg;
 
 use app::{ALL_FORMATS, FileConverterApp};

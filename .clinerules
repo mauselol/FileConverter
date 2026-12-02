@@ -11,7 +11,9 @@
 - NEVER push to github before i say so.
 - Keep replies short. Do not repeat file contents back unless I ask. Do not re-read files you have already read in this task.
 
-## OpenToken MCP Mandatory Rules
-- The `opentoken wrap` CLI command is BROKEN on this system. DO NOT attempt to use it.
-- You MUST ALWAYS use the `opentoken_transform` MCP tool to compress the output of EVERY terminal command before reading it.
-- Never output raw terminal results directly to the user. Run the command, pass the raw output to `opentoken_transform`, and then read the compressed result.
+## OpenToken (output compression)
+- For commands that print a lot (cargo build/check/test, git diff/log, long logs), run them through the OpenToken CLI so the output is compressed before it reaches you. Use the command form that was verified to work.
+- Skip it for short commands (dir, git status, single-line reads) and for launching the program.
+- Never lose compiler errors: file, line and message must stay visible. If the compressed output looks cut off or an error is unclear, rerun that command once without opentoken.
+- If opentoken fails or is not found, say so and run the command normally. Do not silently skip it.
+- Launch the program with `start "" target\release\fileconverterrust.exe` so the terminal does not hang.

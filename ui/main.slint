@@ -1,5 +1,4 @@
-﻿import { VerticalBox, HorizontalBox, LineEdit, Button, ScrollView, ProgressIndicator, Slider, ComboBox } from "std-widgets.slint";
-
+﻿import { VerticalBox, HorizontalBox, LineEdit, Button, ScrollView, ProgressIndicator, Slider, ComboBox, CheckBox } from "std-widgets.slint";
 // ---- Design tokens (single source of truth) ----
 export global Theme {
     in-out property <color> bg: #12141b;
@@ -23,11 +22,19 @@ export global Theme {
     in-out property <length> content_max_width: 640px;
 }
 
-// ---- File data model (fake data for Phase 2) ----
-struct FileData {
+// ---- File data model ----
+struct FormatOption {
+    ext: string,
+    label: string,
+}
+
+struct FileItem {
+    index: int,
     name: string,
     size: string,
     format: string,
+    format_label: string,
+    format_options: [FormatOption],
     progress: float,
     status: string,
 }
@@ -63,12 +70,16 @@ export component PresetBtn inherits Rectangle {
 }
 
 export component FileCard inherits Rectangle {
+    in property <int> index;
     in property <string> name;
     in property <string> size;
     in property <string> format;
+    in property <string> format_label;
     in property <float> progress;
     in property <string> status;
     in property <bool> converting: false;
+    callback format_changed <string>;
+    callback remove_clicked;
 
     background: Theme.surface;
     border-width: 1px;
@@ -105,7 +116,12 @@ export component FileCard inherits Rectangle {
             spacing: Theme.spacing_sm;
             alignment: center;
             ComboBox {
-                width: 90px;
+                width: 100px;
+                model: root.format_options;
+                current-index: 0;
+                text-for-item: |item: FormatOption| => item.label;
+                selected-text: root.format_label;
+                changed => { root.format_changed(model.current-item.ext); }
             }
             Rectangle {
                 width: 28px;
@@ -115,10 +131,10 @@ export component FileCard inherits Rectangle {
                 TouchArea {
                     width: parent.width;
                     height: parent.height;
-                    clicked => { /* wired in Phase 3 */ }
+                    clicked => { root.remove_clicked(); }
                 }
                 Text {
-                    text: "✕";
+                    text: '\u2715';
                     font-size: 12px;
                     color: Theme.text_muted;
                     horizontal-alignment: center;
@@ -128,7 +144,6 @@ export component FileCard inherits Rectangle {
         }
     }
 
-    // Progress bar at bottom
     Rectangle {
         background: Theme.border;
         border-radius: 3px;
@@ -136,7 +151,7 @@ export component FileCard inherits Rectangle {
         height: 4px;
         y: 52px;
         Rectangle {
-            background: root.status == "done" ? Theme.success : (root.status == "failed" ? Theme.error : Theme.accent);
+            background: root.status == 'done' ? Theme.success : (root.status == 'failed' ? Theme.error : Theme.accent);
             border-radius: 3px;
             width: root.progress * parent.width;
             height: parent.height;
@@ -151,20 +166,51 @@ export component MainWindow inherits Window {
     height: 680px;
     title: "File Converter";
 
-    property <bool> converting: false;
-    property <bool> log_expanded: false;
+    // Engine callbacks
+    callback add_files;
+    callback add_folder;
+    callback remove_file <int>;
+    callback clear_files;
+    callback browse_output;
+    callback change_file_format <int, string>;
+    callback apply_format_to_all;
+    callback set_target_format <string>;
+    callback set_preset <string>;
+    callback set_custom_quality <int>;
+    callback start_conversion;
+    callback cancel_conversion;
+    callback toggle_show_images <bool>;
+    callback toggle_show_videos <bool>;
+    callback toggle_show_audio <bool>;
 
-    property <[FileData]> files: [
-        { name: "vacation.jpg", size: "2.4 MB", format: "png", progress: 0.00, status: "waiting" },
-        { name: "document.pdf", size: "1.1 MB", format: "webp", progress: 0.65, status: "converting" },
-        { name: "photo.png", size: "5.2 MB", format: "jpg", progress: 1.00, status: "done" },
-        { name: "video.mp4", size: "45 MB", format: "mkv", progress: 0.00, status: "failed" },
-    ];
+    // Engine state properties
+    property <[FileItem]> file_list: [];
+    property <[FormatOption]> global_format_options: [];
+    property <bool> is_converting: false;
+    property <bool> cancelling: false;
+    property <bool> overwrite_pending: false;
+    property <bool> log_expanded: false;
 
     property <string> ffmpeg_status: "ready";
     property <string> quality_preset: "Medium";
     property <float> quality_value: 55.0;
     property <string> output_dir: "";
+    property <string> output_name_pattern: "{name}";
+    property <string> target_format: "png";
+    property <int> custom_quality: 55;
+    property <bool> show_images: true;
+    property <bool> show_videos: true;
+    property <bool> show_audio: true;
+    property <bool> skip_existing: true;
+    property <bool> strip_metadata: false;
+    property <bool> two_pass: false;
+    property <bool> use_hw: false;
+    property <string> hw_accel: "auto";
+    property <bool> ffmpeg_ready: false;
+
+    property <float> overall_progress: 0.0;
+    property <string> status_text: "Ready";
+    property <string> convert_button_text: "Convert File";
 
     Rectangle {
         background: Theme.bg;
@@ -201,7 +247,7 @@ export component MainWindow inherits Window {
                     }
 
                     Rectangle {
-                        background: root.ffmpeg_status == "ready" ? Theme.success : Theme.error;
+                        background: root.ffmpeg_ready ? Theme.success : Theme.error;
                         border-radius: Theme.radius_sm;
                         padding: 4px;
                         HorizontalBox {
@@ -212,7 +258,7 @@ export component MainWindow inherits Window {
                                 color: Theme.text;
                             }
                             Text {
-                                text: root.ffmpeg_status;
+                                text: root.ffmpeg_ready ? "ready" : "not found";
                                 font-size: 11px;
                                 color: Theme.text_muted;
                             }
@@ -228,6 +274,11 @@ export component MainWindow inherits Window {
                     border-radius: Theme.radius;
                     width: parent.width;
                     height: 150px;
+                    TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => { root.add_files(); }
+                    }
                     VerticalBox {
                         alignment: center;
                         spacing: Theme.spacing_sm;
@@ -239,7 +290,7 @@ export component MainWindow inherits Window {
                             color: Theme.text;
                         }
                         Text {
-                            text: "Images · Video · Audio";
+                            text: "Images \u00b7 Video \u00b7 Audio";
                             font-size: 12px;
                             color: Theme.text_muted;
                         }
@@ -247,7 +298,7 @@ export component MainWindow inherits Window {
                             text: "Browse Files";
                             width: 120px;
                             height: 32px;
-                            clicked => { /* wired in Phase 3 */ }
+                            clicked => { root.add_files(); }
                         }
                     }
                 }
@@ -279,7 +330,7 @@ export component MainWindow inherits Window {
                             for p in [ "Small", "Medium", "High", "Max", "Custom" ] : PresetBtn {
                                 text: p;
                                 active: (root.quality_preset == p);
-                                clicked => { /* wired in Phase 3 */ };
+                                clicked => { root.set_preset(p); }
                             }
                         }
 
@@ -298,6 +349,7 @@ export component MainWindow inherits Window {
                                 maximum: 100.0;
                                 value: root.quality_value;
                                 enabled: root.quality_preset == "Custom";
+                                changed => { root.set_custom_quality(value as int); }
                             }
                             Text {
                                 text: "{root.quality_value}";
@@ -318,16 +370,42 @@ export component MainWindow inherits Window {
                             }
                             LineEdit {
                                 text: root.output_dir;
-                                placeholder-text: "Select output folder…";
+                                placeholder-text: "Select output folder...";
                                 width: 100%;
-                                enabled: !root.converting;
+                                enabled: !root.is_converting;
                             }
                             Button {
-                                text: "Browse…";
+                                text: "Browse...";
                                 width: 80px;
                                 height: 32px;
-                                enabled: !root.converting;
-                                clicked => { /* wired in Phase 3 */ }
+                                enabled: !root.is_converting;
+                                clicked => { root.browse_output(); }
+                            }
+                        }
+
+                        // Category toggles
+                        HorizontalBox {
+                            spacing: Theme.spacing;
+                            width: parent.width;
+                            CheckBox {
+                                text: "Images";
+                                checked: root.show_images;
+                                toggled => { root.toggle_show_images(checked); }
+                            }
+                            CheckBox {
+                                text: "Videos";
+                                checked: root.show_videos;
+                                toggled => { root.toggle_show_videos(checked); }
+                            }
+                            CheckBox {
+                                text: "Audio";
+                                checked: root.show_audio;
+                                toggled => { root.toggle_show_audio(checked); }
+                            }
+                            CheckBox {
+                                text: "Skip existing";
+                                checked: root.skip_existing;
+                                toggled => { /* handled by engine */ }
                             }
                         }
                     }
@@ -352,13 +430,17 @@ export component MainWindow inherits Window {
                         spacing: Theme.spacing_sm;
                         width: parent.width;
 
-                        for file in root.files : FileCard {
+                        for file in root.file_list : FileCard {
+                            index: file.index;
                             name: file.name;
                             size: file.size;
                             format: file.format;
+                            format_label: file.format_label;
                             progress: file.progress;
                             status: file.status;
-                            converting: root.converting;
+                            converting: root.is_converting;
+                            format_changed => { root.change_file_format(file.index, format_changed); }
+                            remove_clicked => { root.remove_file(file.index); }
                         }
                     }
                 }
@@ -373,18 +455,18 @@ export component MainWindow inherits Window {
                         text: "Cancel";
                         width: 100px;
                         height: 40px;
-                        enabled: root.converting;
-                        clicked => { /* wired in Phase 3 */ }
+                        enabled: root.is_converting;
+                        clicked => { root.cancel_conversion(); }
                     }
 
                     Rectangle { width: 100%; height: 0px; }
 
                     Button {
-                        text: root.files.length > 1 ? "Convert All (" + root.files.length + ")" : "Convert File";
+                        text: root.convert_button_text;
                         width: 200px;
                         height: 44px;
-                        enabled: root.files.length > 0 && !root.converting;
-                        clicked => { /* wired in Phase 3 */ }
+                        enabled: root.file_list.length > 0 && !root.is_converting;
+                        clicked => { root.start_conversion(); }
                     }
                 }
 
@@ -401,13 +483,13 @@ export component MainWindow inherits Window {
                     ProgressIndicator {
                         width: 100%;
                         height: 8px;
-                        progress: 0.5;
+                        progress: root.overall_progress / 100.0;
                     }
                     Text {
-                        text: "File 2 of 4";
+                        text: root.status_text;
                         font-size: 12px;
                         color: Theme.text_muted;
-                        width: 70px;
+                        width: 120px;
                     }
                 }
 
@@ -422,7 +504,7 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { width: 100%; height: 0px; }
                     Button {
-                        text: root.log_expanded ? "^" : "v";
+                        text: root.log_expanded ? "^\u00fe" : "v\u00fe";
                         width: 28px;
                         height: 28px;
                         clicked => { root.log_expanded = !root.log_expanded; }
