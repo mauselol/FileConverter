@@ -7,7 +7,31 @@ mod ffmpeg;
 use app::FileConverterApp;
 use eframe::egui;
 
+fn register_context_menu() {
+    let exe_path = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("fileconverterrust.exe").to_string_lossy().to_string()))
+        .unwrap_or_default();
+    let cmd_args = vec![
+        "add".to_string(),
+        r"HKCU\Software\Classes\*\shell\File Converter\command".to_string(),
+        "/ve".to_string(),
+        format!("\"{}\" \"%1\"", exe_path),
+        "/f".to_string(),
+    ];
+    let _ = std::process::Command::new("reg").args(cmd_args).output();
+    let title_args = vec![
+        "add".to_string(),
+        r"HKCU\Software\Classes\*\shell\File Converter".to_string(),
+        "/ve".to_string(),
+        "Convert with File Converter".to_string(),
+        "/f".to_string(),
+    ];
+    let _ = std::process::Command::new("reg").args(title_args).output();
+}
+
 fn main() -> eframe::Result {
+    register_context_menu();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([700.0, 650.0])

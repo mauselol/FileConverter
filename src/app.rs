@@ -688,6 +688,14 @@ impl FileConverterApp {
 
 impl eframe::App for FileConverterApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        for arg in std::env::args().skip(1) {
+            let path = arg.trim().to_string();
+            if !path.is_empty() && !path.starts_with('-') {
+                self.set_input_and_suggest(path);
+                break;
+            }
+        }
+
         if self.is_converting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.cancel_conversion();
         }
