@@ -5,6 +5,7 @@ mod converter;
 mod ffmpeg;
 
 use app::{ALL_FORMATS, FileConverterApp};
+use std::os::windows::process::CommandExt;
 use eframe::egui;
 
 fn register_context_menu() {
@@ -22,7 +23,10 @@ fn register_context_menu() {
             format!("\"{}\" \"%1\"", exe_path),
             "/f".to_string(),
         ];
-        let _ = std::process::Command::new("reg").args(cmd_args).output();
+        let _ = std::process::Command::new("reg")
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .args(cmd_args)
+            .output();
         let title_key = format!(r"HKCU\Software\Classes\.{ext}\shell\File Converter");
         let title_args = vec![
             "add".to_string(),
@@ -31,7 +35,10 @@ fn register_context_menu() {
             "Convert with File Converter".to_string(),
             "/f".to_string(),
         ];
-        let _ = std::process::Command::new("reg").args(title_args).output();
+        let _ = std::process::Command::new("reg")
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .args(title_args)
+            .output();
     }
 }
 
