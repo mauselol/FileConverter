@@ -37,26 +37,41 @@ HEIC and ICO are recognized inputs but are not offered as outputs.
 
 Windows 10 or 11 (64-bit).
 
-> **Note:** the Explorer menu, headless mode, and redesigned interface
-described here are on `main` and are not part of the published v0.4.0
-installer yet. Build from source to use them now, or wait for the next
-release.
+> **Version status:** this page documents `main`, which is ahead of the latest
+> release (v0.4.0). The machine-wide cascading Explorer menu, headless
+> `--convert` mode, and sidebar interface described below are not in the
+> v0.4.0 installer. Build from source to use them now, or wait for the next
+> release.
 
-1. Download the latest `FileConverter-Setup-*.exe` from
+### Latest release (v0.4.0)
+
+1. Download `FileConverter-Setup-*.exe` from
    [Releases](https://github.com/mauselol/FileConverter/releases/latest).
-2. Run it. The installer requires administrator rights because it registers
-   the Explorer menu for all users.
+2. Run it. v0.4.0 installs to `C:\Program Files (x86)\FileConverter` by
+   default, bundles
+   ffmpeg and ffprobe, and adds a per-user, per-extension **Convert with File
+   Converter** item on first launch (it opens the app; it does not convert
+   directly).
 3. Start **File Converter** from the Start menu.
 
-The installer places the app in `C:\Program Files\FileConverter` by default,
-bundles ffmpeg and ffprobe, registers the Explorer menu, and removes the menu
-again on uninstall. It requires 64-bit Windows and refuses to run on 32-bit
-systems.
+### Build from main
+
+Build the app as described [below](#building-from-source), then register the
+Explorer menu from an elevated PowerShell window:
+
+```powershell
+& ".\target\release\fileconverterrust.exe" --register-shell
+```
+
+The installer on `main` targets 64-bit Windows and installs to the native
+`C:\Program Files\FileConverter` by default.
 
 ## Explorer integration
 
-After installation, right-click a supported file and choose **Convert with
-File Converter**. On Windows 11 it usually lives under **Show more options**.
+With the menu registered — by the next release's installer or by
+`--register-shell` from a source build — right-click a supported file and
+choose **Convert with File Converter**. On Windows 11 it usually lives under
+**Show more options**.
 
 The submenu lists the output formats for that media type:
 
@@ -80,13 +95,13 @@ somewhere else):
 & "C:\Program Files\FileConverter\fileconverterrust.exe" --register-shell
 ```
 
-Remove it with `--unregister-shell`; reinstalling also repairs it. The
-installer runs the registration automatically, even if you skip the post-install
-launch.
+Remove it with `--unregister-shell`; reinstalling also repairs it. The next
+release's installer runs the registration automatically, even if you skip the
+post-install launch.
 
 ## Command line
 
-The Explorer verbs use a headless mode that is also handy in scripts:
+Builds from `main` also provide a headless mode that is handy in scripts:
 
 ```powershell
 & "C:\Program Files\FileConverter\fileconverterrust.exe" --convert <format> <file> [--quiet]
@@ -97,6 +112,9 @@ For example, to convert a PNG to WEBP in place:
 ```powershell
 & "C:\Program Files\FileConverter\fileconverterrust.exe" --convert webp "C:\Photos\cover.png"
 ```
+
+The examples use the next release's default install path; for a source build,
+replace it with `target\release\fileconverterrust.exe`.
 
 The output is written next to the source file and never over it. `--quiet`
 suppresses the result dialog and reports success through the exit code (`0` on

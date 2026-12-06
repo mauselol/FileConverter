@@ -122,14 +122,14 @@ Maintenance release with no user-facing changes.
 
 - Quality presets (Small, Medium, High, Max) with a custom quality slider.
 - Overwrite confirmation.
-- Dedicated drag zones and automatic format suggestions.
-- Format category toggles.
+
+### Changed
+
+- Interface polish and layout improvements.
 
 ### Fixed
 
 - Progress bar accuracy.
-- Console window no longer appears on Windows.
-- Audio conversions preserve metadata and cover art.
 
 ## [0.1.0] - 2026-11-30
 
@@ -137,5 +137,6 @@ Maintenance release with no user-facing changes.
   ffmpeg integration, and settings persistence.
 
 Patch releases 0.1.1–0.1.8 introduced the installer script and GitHub Actions
-release workflow, and fixed the installer pipeline, drag-zone layout, the
-console window, and metadata handling.
+release workflow, plus format category toggles, dedicated drag zones,
+automatic format suggestions, removal of the console window, and preservation
+of audio metadata and cover art.
