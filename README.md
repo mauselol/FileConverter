@@ -37,20 +37,26 @@ HEIC and ICO are recognized inputs but are not offered as outputs.
 
 Windows 10 or 11 (64-bit).
 
+> **Note:** the Explorer menu, headless mode, and redesigned interface
+described here are on `main` and are not part of the published v0.4.0
+installer yet. Build from source to use them now, or wait for the next
+release.
+
 1. Download the latest `FileConverter-Setup-*.exe` from
    [Releases](https://github.com/mauselol/FileConverter/releases/latest).
 2. Run it. The installer requires administrator rights because it registers
    the Explorer menu for all users.
 3. Start **File Converter** from the Start menu.
 
-The installer places the app in `C:\Program Files\FileConverter`, bundles
-ffmpeg and ffprobe, registers the Explorer menu, and removes the menu again on
-uninstall.
+The installer places the app in `C:\Program Files\FileConverter` by default,
+bundles ffmpeg and ffprobe, registers the Explorer menu, and removes the menu
+again on uninstall. It requires 64-bit Windows and refuses to run on 32-bit
+systems.
 
 ## Explorer integration
 
 After installation, right-click a supported file and choose **Convert with
-File Converter**. On Windows 11 the entry is under **Show more options**.
+File Converter**. On Windows 11 it usually lives under **Show more options**.
 
 The submenu lists the output formats for that media type:
 
@@ -67,7 +73,8 @@ converting `clip.mp4` to MKV when `clip.mkv` already exists produces
 `clip (converted).mkv`.
 
 The menu is machine-wide, so every user on the PC sees it. If it goes missing,
-repair it from an elevated command prompt:
+repair it from an elevated PowerShell window (adjust the path if you installed
+somewhere else):
 
 ```powershell
 & "C:\Program Files\FileConverter\fileconverterrust.exe" --register-shell
@@ -138,10 +145,11 @@ and installer for every `v*` tag. To build locally:
 
 1. `cargo build --release`
 2. Put `ffmpeg.exe` and `ffprobe.exe` in the repository root.
-3. Compile `installer.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+3. Compile `installer.iss` with
+   [Inno Setup 6.3 or newer](https://jrsoftware.org/isinfo.php):
 
 ```powershell
-ISCC installer.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
 ```
 
 The installer is written to the repository root as
@@ -178,5 +186,4 @@ discuss what you'd like to change.
 
 - [ffmpeg](https://ffmpeg.org/) — the conversion engine
 - [Slint](https://slint.dev/) — the declarative GUI toolkit
-- [rfd](https://github.com/RustFileDialog/rust-file-dialog) — native file
-  dialogs
+- [rfd](https://github.com/PolyMeilex/rfd) — native file dialogs

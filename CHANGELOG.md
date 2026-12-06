@@ -17,8 +17,9 @@ All notable changes to File Converter are documented here. The format follows
   Explorer integration.
 - Redesigned Slint interface with a sidebar (Convert, Queue, Settings), a
   per-file format picker, keyboard shortcuts, and an activity log.
-- Installer uninstall entries that remove every Explorer menu and target
-  command, even if the application executable cannot run.
+- Installer uninstall entries that remove the machine-wide Explorer menus and
+  target commands, plus the current user's legacy per-user verbs, even if the
+  application executable cannot run.
 
 ### Changed
 
@@ -31,6 +32,8 @@ All notable changes to File Converter are documented here. The format follows
   players such as VLC.
 - Registration repairs stale layouts and removes the older per-user
   per-extension and perceived-type menus.
+- The installer enables 64-bit install mode and requires 64-bit Windows, so the
+  app installs to the native `Program Files` folder. Requires Inno Setup 6.3+.
 
 ### Fixed
 
@@ -44,7 +47,8 @@ All notable changes to File Converter are documented here. The format follows
 
 - Replaced the egui front-end with Slint and rebuilt the queue, settings, and
   progress reporting around the new UI layer.
-- Updated the installer and release workflow for the 0.4.0 package.
+- The release workflow now fails when the pushed tag does not match
+  `Cargo.toml` and when the installer asset is missing.
 
 ## [0.3.5] - 2026-12-02
 
@@ -118,7 +122,6 @@ Maintenance release with no user-facing changes.
 
 - Quality presets (Small, Medium, High, Max) with a custom quality slider.
 - Overwrite confirmation.
-- Installer script and GitHub Actions release workflow.
 - Dedicated drag zones and automatic format suggestions.
 - Format category toggles.
 
@@ -133,5 +136,6 @@ Maintenance release with no user-facing changes.
 - Initial release: drag-and-drop conversion for images, video, and audio,
   ffmpeg integration, and settings persistence.
 
-Patch releases 0.1.1–0.1.8 fixed the installer pipeline, drag-zone layout, the
+Patch releases 0.1.1–0.1.8 introduced the installer script and GitHub Actions
+release workflow, and fixed the installer pipeline, drag-zone layout, the
 console window, and metadata handling.

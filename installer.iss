@@ -18,6 +18,11 @@ Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+; The application binary and the Explorer CommandStore entries are 64-bit.
+; 64-bit install mode puts it in the native Program Files folder, and the
+; architecture limit keeps Setup off 32-bit Windows. Requires Inno Setup 6.3+.
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
