@@ -1,7 +1,7 @@
 use crate::converter::Preset;
 use crate::engine::{preset_from_name, preset_name, ConversionEngine};
 use slint::winit_030::{winit, CustomApplicationHandler, EventResult};
-use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{Color, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -87,8 +87,96 @@ fn add_startup_files(engine: &mut ConversionEngine) {
 pub fn new_app(engine: EngineRef) -> MainWindow {
     let ui = MainWindow::new().unwrap();
     setup_callbacks(&ui, engine.clone());
+    ui.set_app_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
+    ui.set_theme_options(ModelRc::new(VecModel::from(theme_options())));
+    apply_theme(&ui, &engine.borrow().theme);
     update_ui(&ui, &engine.borrow());
     ui
+}
+
+/// Push the selected palette into the Slint global; derived tints, washes and
+/// gradients are bindings there, so they follow automatically.
+fn apply_theme(ui: &MainWindow, name: &str) {
+    let def = crate::themes::theme_by_name(name);
+    let theme = ui.global::<Theme>();
+    theme.set_background(Color::from_argb_encoded(def.background));
+    theme.set_surface(Color::from_argb_encoded(def.surface));
+    theme.set_surface_elevated(Color::from_argb_encoded(def.surface_elevated));
+    theme.set_border(Color::from_argb_encoded(def.border));
+    theme.set_border_hover(Color::from_argb_encoded(def.border_hover));
+    theme.set_text(Color::from_argb_encoded(def.text));
+    theme.set_text_secondary(Color::from_argb_encoded(def.text_secondary));
+    theme.set_accent(Color::from_argb_encoded(def.accent));
+    theme.set_accent_2(Color::from_argb_encoded(def.accent_2));
+    theme.set_success(Color::from_argb_encoded(def.success));
+    theme.set_error(Color::from_argb_encoded(def.error));
+    theme.set_field(Color::from_argb_encoded(def.field));
+    theme.set_action_fill(Color::from_argb_encoded(def.action_fill));
+    theme.set_action_fill_hover(Color::from_argb_encoded(def.action_fill_hover));
+    theme.set_shadow(Color::from_argb_encoded(def.shadow));
+    theme.set_light(def.light);
+    ui.invoke_sync_color_scheme();
+    apply_title_bar(ui, def.light);
+    // The caller follows this with update_ui(), which owns the theme_name property.
+}
+
+/// Windows draws the title bar from the system color scheme unless the app opts
+/// into immersive dark mode. Match it to the selected palette so a dark theme
+/// does not sit under a white caption bar (and the reverse).
+#[cfg(windows)]
+fn apply_title_bar(ui: &MainWindow, light: bool) {
+    use slint::winit_030::{WinitWindowAccessor, winit};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+
+    let _ = ui.window().with_winit_window(|window| {
+        let Ok(handle) = window.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+            return;
+        };
+
+        // SAFETY: the handle belongs to the live winit window and DWM only reads
+        // the four-byte integer for the duration of the call.
+        #[link(name = "dwmapi")]
+        unsafe extern "system" {
+            fn DwmSetWindowAttribute(
+                hwnd: *mut core::ffi::c_void,
+                attribute: u32,
+                value: *const core::ffi::c_void,
+                size: u32,
+            ) -> i32;
+        }
+
+        let enabled: i32 = if light { 0 } else { 1 };
+        unsafe {
+            DwmSetWindowAttribute(
+                win32.hwnd.get() as *mut core::ffi::c_void,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &enabled as *const i32 as *const core::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn apply_title_bar(_ui: &MainWindow, _light: bool) {}
+
+fn theme_options() -> Vec<ThemeOption> {
+    crate::themes::THEMES
+        .iter()
+        .map(|def| ThemeOption {
+            name: def.name.into(),
+            background: Color::from_argb_encoded(def.background),
+            surface: Color::from_argb_encoded(def.surface),
+            accent: Color::from_argb_encoded(def.accent),
+            accent_2: Color::from_argb_encoded(def.accent_2),
+            light: def.light,
+        })
+        .collect()
 }
 
 /// Poll the engine and refresh the view. Polling stops when the timer is dropped.
@@ -124,6 +212,22 @@ pub fn run() {
     }
 
     let ui = new_app(engine.clone());
+
+    // Apply the saved theme's title-bar mode on the first event-loop turn, once
+    // the native window exists, instead of waiting 150 ms before the first paint.
+    // Later theme changes apply it directly from apply_theme.
+    let title_timer = Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        let engine = engine.clone();
+        title_timer.start(TimerMode::SingleShot, Duration::from_millis(0), move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let light = crate::themes::theme_by_name(&engine.borrow().theme).light;
+                apply_title_bar(&ui, light);
+            }
+        });
+    }
+    let _title_timer = title_timer;
     let _timer = start_timer(&ui, engine);
     ui.run().unwrap();
 }
@@ -370,6 +474,19 @@ fn setup_callbacks(ui: &MainWindow, engine: EngineRef) {
             update_ui(&ui, &engine);
         });
     }
+
+    // Theme picker
+    {
+        let engine = engine.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_select_theme(move |name: SharedString| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut engine = engine.borrow_mut();
+            engine.set_theme(name.as_str());
+            apply_theme(&ui, &engine.theme);
+            update_ui(&ui, &engine);
+        });
+    }
 }
 
 pub fn update_ui(ui: &MainWindow, engine: &ConversionEngine) {
@@ -424,6 +541,7 @@ pub fn update_ui(ui: &MainWindow, engine: &ConversionEngine) {
     ui.set_overall_progress((engine.overall_progress / 100.0).clamp(0.0, 1.0) as f32);
     ui.set_status_text(engine.status_text.as_str().into());
     ui.set_convert_button_text(engine.convert_button_text().into());
+    ui.set_theme_name(engine.theme.as_str().into());
 
     let recent: Vec<String> = engine
         .log_lines

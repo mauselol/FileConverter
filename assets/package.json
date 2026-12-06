@@ -1,0 +1,11 @@
+{
+  "name": "fileconverter-assets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "bun generate.mjs"
+  },
+  "devDependencies": {
+    "sharp": "^0.34.5"
+  }
+}

@@ -102,10 +102,16 @@ pub struct Settings {
     pub last_custom_quality: u8,
     #[serde(default = "default_name_pattern")]
     pub output_name_pattern: String,
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 fn default_name_pattern() -> String {
     "{name}".to_string()
+}
+
+fn default_theme() -> String {
+    crate::themes::DEFAULT_THEME.to_string()
 }
 
 fn default_true() -> bool {
@@ -119,12 +125,9 @@ fn default_custom_quality() -> u8 {
 impl Settings {
     pub fn load() -> Self {
         if let Some(config_dir) = dirs::config_dir() {
-            let settings_dir = config_dir.join("FileConverter");
-            let settings_file = settings_dir.join("settings.json");
-            if let Ok(data) = std::fs::read_to_string(&settings_file) {
-                if let Ok(s) = serde_json::from_str(&data) {
-                    return s;
-                }
+            let settings_file = config_dir.join("FileConverter").join("settings.json");
+            if let Some(settings) = Self::load_from(&settings_file) {
+                return settings;
             }
         }
         Settings {
@@ -133,18 +136,28 @@ impl Settings {
             show_audio: true,
             last_custom_quality: 50,
             skip_existing: true,
+            theme: default_theme(),
             ..Default::default()
         }
     }
 
+    fn load_from(path: &Path) -> Option<Self> {
+        let data = std::fs::read_to_string(path).ok()?;
+        serde_json::from_str(&data).ok()
+    }
+
     pub fn save(&self) {
         if let Some(config_dir) = dirs::config_dir() {
-            let settings_dir = config_dir.join("FileConverter");
-            let _ = std::fs::create_dir_all(&settings_dir);
-            let settings_file = settings_dir.join("settings.json");
-            if let Ok(data) = serde_json::to_string_pretty(self) {
-                let _ = std::fs::write(&settings_file, data);
-            }
+            self.save_to(&config_dir.join("FileConverter").join("settings.json"));
+        }
+    }
+
+    fn save_to(&self, path: &Path) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(data) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(path, data);
         }
     }
 }
@@ -169,6 +182,7 @@ pub struct ConversionEngine {
     pub input_paths: Vec<String>,
     pub output_dir: String,
     pub output_name_pattern: String,
+    pub theme: String,
     pub target_format: String,
     pub preset: Preset,
     pub file_targets: HashMap<String, String>,
@@ -235,11 +249,13 @@ impl ConversionEngine {
         } else {
             settings.output_name_pattern.clone()
         };
+        let theme = crate::themes::normalize_theme(&settings.theme).to_string();
 
         Self {
             input_paths: vec![],
             output_dir,
             output_name_pattern,
+            theme,
             target_format,
             preset,
             file_targets: HashMap::new(),
@@ -309,6 +325,7 @@ impl ConversionEngine {
         self.settings.hw_accel = self.hw_accel.clone();
         self.settings.last_custom_quality = self.custom_quality;
         self.settings.output_name_pattern = self.output_name_pattern.clone();
+        self.settings.theme = self.theme.clone();
         self.settings.save();
     }
 
@@ -908,6 +925,19 @@ impl ConversionEngine {
         self.mark_dirty();
     }
 
+    /// Selects a palette by name. Unknown names (for example from a settings
+    /// file written by a newer build) fall back to the default theme.
+    pub fn set_theme(&mut self, name: &str) {
+        let normalized = crate::themes::normalize_theme(name);
+        if self.theme != normalized {
+            self.theme = normalized.to_string();
+            self.mark_dirty();
+            // Persist immediately: the engine can outlive `ui.run()` through the
+            // drag-and-drop handler, so relying on Drop alone could lose the choice.
+            self.save_settings_if_dirty();
+        }
+    }
+
     pub fn set_preset(&mut self, preset: Preset) {
         self.preset = preset;
         if preset != Preset::Custom {
@@ -955,4 +985,44 @@ fn file_name_lossy(path: &str) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_theme_uses_the_default() {
+        let settings: Settings = serde_json::from_str("{}").expect("empty settings");
+        assert_eq!(settings.theme, crate::themes::DEFAULT_THEME);
+    }
+
+    #[test]
+    fn theme_is_serialized_with_the_other_settings() {
+        let settings = Settings {
+            theme: "Ocean".to_string(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&settings).expect("serialize settings");
+        assert!(json.contains("\"theme\":\"Ocean\""), "{json}");
+    }
+
+    #[test]
+    fn theme_survives_a_settings_file_round_trip() {
+        let dir = std::env::temp_dir().join(format!(
+            "fileconverter-settings-round-trip-{}",
+            std::process::id()
+        ));
+        let path = dir.join("settings.json");
+        let settings = Settings {
+            theme: "Sakura".to_string(),
+            ..Default::default()
+        };
+
+        settings.save_to(&path);
+        let loaded = Settings::load_from(&path).expect("settings file should load again");
+        assert_eq!(loaded.theme, "Sakura");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

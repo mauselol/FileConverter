@@ -1,50 +1,58 @@
-// Veyra-inspired dark theme.
+// Runtime-switchable palette.
 //
-// Single source of truth for the redesigned UI's colors and derived tints.
-// Panels and buttons use the radius tokens below; compact controls derive
-// their own radii from their size (knobs, switches, icon tiles).
+// The base colors below are replaced from src/themes.rs when the user picks a
+// theme. Every tint, wash and gradient is derived from them, so a theme only
+// needs to define its surfaces, text and accent colors.
 
 export global Theme {
-    // -- Base surfaces ------------------------------------------------------
+    // -- Base palette (set by Rust) -----------------------------------------
+    // These literals are Midnight's values, kept here so the design previews
+    // correctly before Rust applies the saved theme. Keep them in sync with the
+    // first entry of THEMES in src/themes.rs.
     in-out property <color> background: #0F0F12;
     in-out property <color> surface: #1A1A21;
     in-out property <color> surface-elevated: #22222B;
     in-out property <color> border: #2A2A32;
+    in-out property <color> border-hover: #3A3A46;
 
-    // -- Type ---------------------------------------------------------------
     in-out property <color> text: #E8E8ED;
     in-out property <color> text-secondary: #8A8A96;
 
-    // -- Accents ------------------------------------------------------------
-    in-out property <brush> accent-gradient: @linear-gradient(90deg, #00E5FF 0%, #9B51E0 100%);
-    in-out property <brush> accent-gradient-vertical: @linear-gradient(180deg, #00E5FF 0%, #9B51E0 100%);
     in-out property <color> accent: #00E5FF;
+    in-out property <color> accent-2: #9B51E0;
     in-out property <color> success: #3DDC97;
     in-out property <color> error: #FF5C7A;
 
-    // -- Controls and derived tints -----------------------------------------
     in-out property <color> field: #121217;
     in-out property <color> action-fill: #141419;
     in-out property <color> action-fill-hover: #1B1B23;
-    in-out property <color> border-hover: #3A3A46;
-    in-out property <color> track: #2A2A3266;
     in-out property <color> shadow: #00000066;
+    in-out property <bool> light: false;
 
-    in-out property <color> hover-wash-soft: #FFFFFF05;
-    in-out property <color> hover-wash: #FFFFFF08;
-    in-out property <color> hover-wash-strong: #FFFFFF0A;
-    in-out property <color> accent-wash: #00E5FF14;
-    in-out property <color> accent-border-soft: #00E5FF26;
-    in-out property <color> accent-border: #00E5FF38;
-    in-out property <color> accent-glow: #00E5FF59;
-    in-out property <color> accent-glow-soft: #00E5FF4D;
-    in-out property <color> danger-wash-soft: #FF5C7A1A;
-    in-out property <color> danger-wash: #FF5C7A1F;
+    // -- Derived tints ------------------------------------------------------
+    out property <color> track: border.with-alpha(0.4);
 
-    in-out property <brush> dropzone-surface: @linear-gradient(160deg, #17171E 0%, #111116 100%);
-    in-out property <brush> dropzone-haze: @linear-gradient(120deg, #00E5FF12 0%, #9B51E014 100%);
-    in-out property <brush> icon-gradient: @linear-gradient(135deg, #00E5FF1F 0%, #9B51E01F 100%);
-    in-out property <brush> file-tile-gradient: @linear-gradient(135deg, #00E5FF14 0%, #9B51E018 100%);
+    out property <color> hover-wash-soft: text.with-alpha(0.02);
+    out property <color> hover-wash: text.with-alpha(0.03);
+    out property <color> hover-wash-strong: text.with-alpha(0.04);
+
+    out property <color> accent-wash: accent.with-alpha(0.08);
+    out property <color> accent-border-soft: accent.with-alpha(0.15);
+    out property <color> accent-border: accent.with-alpha(0.22);
+    out property <color> accent-glow: accent.with-alpha(0.35);
+    out property <color> accent-glow-soft: accent.with-alpha(0.30);
+
+    out property <color> danger-wash-soft: error.with-alpha(0.10);
+    out property <color> danger-wash: error.with-alpha(0.12);
+
+    // -- Derived gradients --------------------------------------------------
+    out property <brush> accent-gradient: @linear-gradient(90deg, accent 0%, accent-2 100%);
+    out property <brush> accent-gradient-vertical: @linear-gradient(180deg, accent 0%, accent-2 100%);
+
+    out property <brush> dropzone-surface: @linear-gradient(160deg, surface-elevated 0%, background 100%);
+    out property <brush> dropzone-haze: @linear-gradient(120deg, accent.with-alpha(0.07) 0%, accent-2.with-alpha(0.08) 100%);
+    out property <brush> icon-gradient: @linear-gradient(135deg, accent.with-alpha(0.12) 0%, accent-2.with-alpha(0.12) 100%);
+    out property <brush> file-tile-gradient: @linear-gradient(135deg, accent.with-alpha(0.08) 0%, accent-2.with-alpha(0.09) 100%);
 
     // -- Shape --------------------------------------------------------------
     // The only border thickness the design uses.

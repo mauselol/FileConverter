@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
+  <defs>
+    <radialGradient id="glow" cx="210" cy="160" r="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00E5FF" stop-opacity="0.16"/>
+      <stop offset="0.55" stop-color="#9B51E0" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#9B51E0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line" x1="294" y1="0" x2="398" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00E5FF"/>
+      <stop offset="1" stop-color="#9B51E0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="320" fill="#0B0B0E"/>
+  <rect width="1280" height="320" fill="url(#glow)"/>
+
+  <text x="292" y="151" font-family="Segoe UI, Inter, Arial, sans-serif"
+        font-size="62" font-weight="800" letter-spacing="2.4" fill="#F2F4F8">FILE CONVERTER</text>
+  <text x="294" y="201" font-family="Segoe UI, Inter, Arial, sans-serif"
+        font-size="23" font-weight="400" fill="#98A0AE">Images, video and audio &#8212; right from Explorer</text>
+  <rect x="294" y="233" width="104" height="4" rx="2" fill="url(#line)"/>
+</svg>

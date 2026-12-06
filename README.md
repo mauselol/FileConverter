@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.png" alt="File Converter" width="720">
+</p>
+
 # File Converter
 
 A native Windows file converter for images, video, and audio, built with
@@ -16,8 +20,10 @@ from Explorer's right-click menu.
   hardware video decoding.
 - **Output naming** — pick an output folder and rename with a `{name}`
   template.
-- **Remembers your setup** — output folder, formats, preset, and toggles are
-  restored on the next launch.
+- **Ten built-in themes** — seven dark palettes and three light ones. Pick one
+  in Settings; it applies instantly and is remembered on the next launch.
+- **Remembers your setup** — output folder, formats, preset, theme, and toggles
+  are restored on the next launch.
 - **Self-contained installer** — bundles `ffmpeg.exe` and `ffprobe.exe`, so no
   separate ffmpeg install is needed.
 
@@ -39,9 +45,9 @@ Windows 10 or 11 (64-bit).
 
 > **Version status:** this page documents `main`, which is ahead of the latest
 > release (v0.4.0). The machine-wide cascading Explorer menu, headless
-> `--convert` mode, and sidebar interface described below are not in the
-> v0.4.0 installer. Build from source to use them now, or wait for the next
-> release.
+> `--convert` mode, sidebar interface, and ten-theme picker described below are
+> not in the v0.4.0 installer. Build from source to use them now, or wait for
+> the next release.
 
 ### Latest release (v0.4.0)
 
@@ -128,7 +134,8 @@ the error.
   picker.
 - **Queue** — review everything waiting to convert.
 - **Settings** — quality preset and slider, category filters, skip-existing,
-  strip-metadata, two-pass, hardware decoding, and the activity log.
+  strip-metadata, two-pass, hardware decoding, a ten-theme picker, and the
+  activity log.
 - **Convert** (Ctrl+Enter) starts the batch; **Esc** cancels it. Ctrl+1,
   Ctrl+2, and Ctrl+3 switch pages.
 - The output folder and name pattern live on the Convert page; `{name}` is the
@@ -176,10 +183,12 @@ The installer is written to the repository root as
 ## Project layout
 
 ```text
+assets/              # logo, app icon, README banner
 src/
 ├── main.rs          # entry point; Explorer menu registration and flags
 ├── quick_convert.rs # headless --convert used by the Explorer verbs
-├── slint_ui.rs      # window, callbacks, drag and drop
+├── slint_ui.rs      # window, callbacks, drag and drop, theme application
+├── themes.rs        # the ten built-in color palettes
 ├── engine.rs        # queue, settings, progress, format table
 ├── converter.rs     # ffmpeg arguments, output naming, supported extensions
 └── ffmpeg.rs        # ffmpeg/ffprobe discovery, probing, progress parsing
@@ -189,6 +198,15 @@ ui/
 ├── models.slint     # FileItem data model
 ├── theme.slint      # colors, radii, and brushes
 └── components/      # sidebar, drop zone, queue, buttons, inputs
+```
+
+The SVG masters and their generator live in `assets/`. To rebuild the PNG, ICO,
+and banner assets:
+
+```powershell
+cd assets
+bun install
+bun run generate
 ```
 
 ## Contributing

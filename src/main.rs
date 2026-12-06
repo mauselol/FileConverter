@@ -5,6 +5,7 @@ mod engine;
 mod ffmpeg;
 mod quick_convert;
 mod slint_ui;
+mod themes;
 
 /// Explorer "Convert with File Converter" integration. Three root (`*`) menus
 /// are filtered by source extension with AppliesTo, because some associations

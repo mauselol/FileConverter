@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="512" y1="16" x2="512" y2="1008" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1C1C24"/>
+      <stop offset="1" stop-color="#09090C"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="230" y1="210" x2="810" y2="830" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00E5FF"/>
+      <stop offset="0.52" stop-color="#41A8F5"/>
+      <stop offset="1" stop-color="#9B51E0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="512" cy="512" r="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00E5FF" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#9B51E0" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#9B51E0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="16" y="16" width="992" height="992" rx="224" fill="url(#tile)"/>
+  <rect x="26" y="26" width="972" height="972" rx="214" fill="none"
+        stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="3"/>
+
+  <circle cx="512" cy="512" r="340" fill="url(#glow)"/>
+
+  <!-- Two chunky arrows chasing each other: a conversion cycle that stays
+       readable down to 16 px. -->
+  <g fill="none" stroke="url(#accent)" stroke-width="104" stroke-linecap="round">
+    <path d="M 275.2 425.81 A 252 252 0 0 1 748.8 425.81"/>
+    <path d="M 748.8 598.19 A 252 252 0 0 1 275.2 598.19"/>
+  </g>
+  <g fill="url(#accent)" stroke="url(#accent)" stroke-width="10" stroke-linejoin="round">
+    <path d="M 682.0 465.7 L 822.2 399.1 L 800.1 566.8 Z"/>
+    <path d="M 342.0 558.3 L 201.8 624.9 L 223.9 457.2 Z"/>
+  </g>
+</svg>

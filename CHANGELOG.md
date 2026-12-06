@@ -8,6 +8,13 @@ All notable changes to File Converter are documented here. The format follows
 
 ### Added
 
+- Ten built-in color themes — Midnight, Graphite, Ocean, Aurora, Ember,
+  Rosewood, Nord, Paper, Sakura, and Mint — switchable from Settings and
+  restored on the next launch. The title bar follows the selected light or
+  dark mode, and the theme cards can be selected from the keyboard.
+- App icon embedded in the executable, window, shortcuts, and installer
+  script, with product version metadata in the file properties. The README
+  now uses a new wordmark banner.
 - **Convert with File Converter** in Explorer's right-click menu for supported
   images, videos, and audio files. The menu cascades into the target formats
   that fit the file's media type.

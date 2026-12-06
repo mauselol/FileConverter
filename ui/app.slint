@@ -1,6 +1,7 @@
-import { ScrollView } from "std-widgets.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FileItem } from "models.slint";
+import { ThemeOption } from "components/theme-option.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { Surface } from "components/surface.slint";
 import { AccentButton } from "components/accent-button.slint";
@@ -13,6 +14,7 @@ import { ToggleSwitch } from "components/toggle-switch.slint";
 import { StatusDot } from "components/status-dot.slint";
 import { FileQueue } from "components/file-queue.slint";
 import { OutputForm } from "components/output-form.slint";
+import { ThemeCard } from "components/theme-card.slint";
 
 // The window keeps the exact Rust-facing surface from the previous UI:
 // same callbacks, same property names and types. Only the presentation and
@@ -21,8 +23,17 @@ export component MainWindow inherits Window {
     width: 780px;
     height: 800px;
     title: "File Converter";
+    icon: @image-url("../assets/icon-256.png");
     default-font-family: "Segoe UI";
     background: Theme.background;
+
+    // Keep the style's scroll bars and popup chrome in step with the selected
+    // palette. Rust calls this from apply_theme(); our own widgets read their
+    // colors from Theme directly.
+    callback sync_color_scheme;
+    sync_color_scheme => {
+        Palette.color-scheme = Theme.light ? ColorScheme.light : ColorScheme.dark;
+    }
 
     // ---- Engine callbacks (must not be renamed) ----
     callback add_files;
@@ -44,6 +55,7 @@ export component MainWindow inherits Window {
     callback toggle_use_hw(bool);
     callback start_conversion;
     callback cancel_conversion;
+    callback select_theme(string);
 
     // ---- Engine state (must not be renamed or retyped) ----
     in-out property <[FileItem]> file_list: [];
@@ -70,6 +82,9 @@ export component MainWindow inherits Window {
     in-out property <string> status_text: "Ready";
     in-out property <string> convert_button_text: "Convert File";
     in-out property <string> log_text: "";
+    in-out property <[ThemeOption]> theme_options: [];
+    in-out property <string> theme_name: "Midnight";
+    in-out property <string> app_version: "";
 
     // UI-only navigation state; Rust never has to touch this.
     private property <int> current_page: 0;
@@ -133,6 +148,7 @@ export component MainWindow inherits Window {
                 current_page: root.current_page;
                 ffmpeg_ready: root.ffmpeg_ready;
                 file_count: root.file_list.length;
+                version: root.app_version;
                 navigate(page) => { root.current_page = page; }
             }
 
@@ -316,7 +332,7 @@ export component MainWindow inherits Window {
                             }
 
                             Text {
-                                text: "Tune quality and conversion behavior.";
+                                text: "Tune quality, behavior, and appearance.";
                                 font-size: 14px;
                                 color: Theme.text-secondary;
                             }
@@ -497,6 +513,67 @@ export component MainWindow inherits Window {
                                                 root.toggle_use_hw(checked);
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Theme picker.
+                        Surface {
+                            width: 100%;
+
+                            VerticalLayout {
+                                width: 100%;
+                                padding: 14px;
+                                spacing: 12px;
+
+                                HorizontalLayout {
+                                    width: 100%;
+
+                                    Text {
+                                        text: "THEME";
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                        letter-spacing: 1.4px;
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Rectangle { horizontal-stretch: 1; }
+
+                                    Text {
+                                        text: root.theme_name;
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                        color: Theme.accent;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    text: root.theme_options.length + " palettes, applied instantly and remembered for the next launch.";
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
+                                    width: 100%;
+                                }
+
+                                GridLayout {
+                                    width: 100%;
+                                    spacing: 8px;
+
+                                    for option[index] in root.theme_options : ThemeCard {
+                                        row: index / 2;
+                                        col: index.mod(2);
+                                        horizontal-stretch: 1;
+                                        name: option.name;
+                                        preview-background: option.background;
+                                        preview-surface: option.surface;
+                                        preview-accent: option.accent;
+                                        preview-accent-2: option.accent-2;
+                                        active: option.name == root.theme_name;
+                                        light: option.light;
+                                        clicked => { root.select_theme(option.name); }
                                     }
                                 }
                             }
