@@ -1,12 +1,15 @@
 // Engine module: non-UI logic for the file converter
-// No egui or slint dependencies
+// No UI toolkit types in here; the Slint layer drives this through its public methods
 
-use crate::converter::{convert_file, file_category, is_supported_output, Preset};
-use crate::ffmpeg::{find_ffmpeg, find_ffprobe, get_duration, run_ffmpeg_with_progress};
+use crate::converter::{
+    build_output_path, convert_file, file_category, is_supported_output, Preset,
+};
+use crate::ffmpeg::{find_ffmpeg, find_ffprobe};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::Arc;
 use std::thread;
 
 // Shared format definitions: (extension, label, category)
@@ -17,7 +20,7 @@ pub(crate) const ALL_FORMATS: &[(&str, &str, &str)] = &[
     ("bmp", "Image → BMP", "image"),
     ("gif", "Image → GIF", "image"),
     ("tiff", "Image → TIFF", "image"),
-    ("heic", "Image → HEIC", "image"),
+    // HEIC is not offered: ffmpeg has no HEIF muxer/encoder, so it can only fail.
     ("avif", "Image → AVIF", "image"),
     ("mp4", "Video → MP4", "video"),
     ("mkv", "Video → MKV", "video"),
@@ -33,11 +36,46 @@ pub(crate) const ALL_FORMATS: &[(&str, &str, &str)] = &[
     ("ogg", "Audio → OGG", "audio"),
 ];
 
+/// Dropdown label shown for a format extension.
+pub fn option_label(ext: &str) -> String {
+    ALL_FORMATS
+        .iter()
+        .find(|(e, _, _)| *e == ext)
+        .map(|(_, label, _)| (*label).to_string())
+        .unwrap_or_else(|| ext.to_uppercase())
+}
+
+/// Reverse lookup: dropdown label back to its extension.
+pub fn ext_for_label(label: &str) -> Option<&'static str> {
+    ALL_FORMATS
+        .iter()
+        .find(|(_, l, _)| *l == label)
+        .map(|(ext, _, _)| *ext)
+}
+
+pub fn preset_name(preset: Preset) -> &'static str {
+    match preset {
+        Preset::Small => "Small",
+        Preset::Medium => "Medium",
+        Preset::High => "High",
+        Preset::Max => "Max",
+        Preset::Custom => "Custom",
+    }
+}
+
+pub fn preset_from_name(name: &str) -> Preset {
+    match name {
+        "Small" => Preset::Small,
+        "High" => Preset::High,
+        "Max" => Preset::Max,
+        "Custom" => Preset::Custom,
+        _ => Preset::Medium,
+    }
+}
+
 /// User settings persisted to disk.
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
 pub struct Settings {
-    #[serde(default)]
-    pub last_input_path: Option<String>,
     #[serde(default)]
     pub last_output_dir: Option<String>,
     #[serde(default)]
@@ -62,10 +100,21 @@ pub struct Settings {
     pub hw_accel: String,
     #[serde(default = "default_custom_quality")]
     pub last_custom_quality: u8,
+    #[serde(default = "default_name_pattern")]
+    pub output_name_pattern: String,
 }
 
-fn default_true() -> bool { true }
-fn default_custom_quality() -> u8 { 50 }
+fn default_name_pattern() -> String {
+    "{name}".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_custom_quality() -> u8 {
+    50
+}
 
 impl Settings {
     pub fn load() -> Self {
@@ -100,23 +149,20 @@ impl Settings {
     }
 }
 
-/// File entry in the conversion queue
+/// One job in the conversion queue.
 #[derive(Debug, Clone)]
-pub struct FileEntry {
-    pub input_path: String,
-    pub target_format: String,
-    pub output_path: String,
-    pub category: String,
+struct FileEntry {
+    /// Index into `input_paths`, used to report progress back to the UI.
+    input_index: usize,
+    input_path: String,
+    output_path: String,
 }
 
-/// Messages sent from the conversion thread back to the UI.
+/// Messages sent from the conversion thread back to the UI thread.
 #[derive(Debug, Clone)]
 pub enum EngineMsg {
     Progress { file_index: usize, progress: f64 },
-    Status { file_index: usize, status: String },
     FileFinished { file_index: usize, result: Result<(), String> },
-    BatchFinished { total: usize, succeeded: usize, failed: usize },
-    Log(String),
 }
 
 pub struct ConversionEngine {
@@ -138,13 +184,23 @@ pub struct ConversionEngine {
     pub is_converting: bool,
     pub cancelling: bool,
     pub overwrite_pending: bool,
-    batch_queue: Vec<FileEntry>,
-    batch_index: usize,
-    batch_total: usize,
+    pub batch_index: usize,
+    pub batch_total: usize,
+    /// Per input file progress, 0.0 - 1.0.
+    pub file_progress: Vec<f64>,
+    /// Per input file status: "Waiting", "Converting", "done", "failed".
+    pub file_status: Vec<String>,
+    pub log_lines: Vec<String>,
+    /// Overall batch progress, 0.0 - 100.0.
+    pub overall_progress: f64,
+    pub status_text: String,
+    /// Set when state changed outside of `handle_messages` (e.g. a file drop).
+    pub ui_dirty: bool,
     pub ffmpeg_path: Option<String>,
     pub ffprobe_path: Option<String>,
     ffmpeg_checked: bool,
-    cancel_flag: Option<std::sync::Arc<AtomicBool>>,
+    batch_queue: Vec<FileEntry>,
+    cancel_flag: Option<Arc<AtomicBool>>,
     tx: Option<mpsc::Sender<EngineMsg>>,
     rx: Option<mpsc::Receiver<EngineMsg>>,
     settings: Settings,
@@ -154,13 +210,7 @@ pub struct ConversionEngine {
 impl ConversionEngine {
     pub fn new() -> Self {
         let settings = Settings::load();
-        let preset = match settings.last_preset.as_str() {
-            "Small" => Preset::Small,
-            "High" => Preset::High,
-            "Max" => Preset::Max,
-            "Custom" => Preset::Custom,
-            _ => Preset::Medium,
-        };
+        let preset = preset_from_name(&settings.last_preset);
         let target_format = if settings.last_target_format.is_empty() {
             "png".to_string()
         } else {
@@ -174,13 +224,22 @@ impl ConversionEngine {
         let strip_metadata = settings.strip_metadata;
         let two_pass = settings.two_pass;
         let use_hw = settings.use_hw;
-        let hw_accel = if settings.hw_accel.is_empty() { "auto".to_string() } else { settings.hw_accel.clone() };
+        let hw_accel = if settings.hw_accel.is_empty() {
+            "auto".to_string()
+        } else {
+            settings.hw_accel.clone()
+        };
         let output_dir = settings.last_output_dir.clone().unwrap_or_default();
+        let output_name_pattern = if settings.output_name_pattern.trim().is_empty() {
+            "{name}".to_string()
+        } else {
+            settings.output_name_pattern.clone()
+        };
 
         Self {
             input_paths: vec![],
             output_dir,
-            output_name_pattern: "{name}".to_string(),
+            output_name_pattern,
             target_format,
             preset,
             file_targets: HashMap::new(),
@@ -196,12 +255,18 @@ impl ConversionEngine {
             is_converting: false,
             cancelling: false,
             overwrite_pending: false,
-            batch_queue: Vec::new(),
             batch_index: 0,
             batch_total: 0,
+            file_progress: vec![],
+            file_status: vec![],
+            log_lines: vec![],
+            overall_progress: 0.0,
+            status_text: "Ready".to_string(),
+            ui_dirty: false,
             ffmpeg_path: None,
             ffprobe_path: None,
             ffmpeg_checked: false,
+            batch_queue: Vec::new(),
             cancel_flag: None,
             tx: None,
             rx: None,
@@ -218,7 +283,7 @@ impl ConversionEngine {
         self.rx = Some(rx);
     }
 
-    fn mark_dirty(&mut self) {
+    pub fn mark_dirty(&mut self) {
         self.settings_dirty = true;
     }
 
@@ -227,6 +292,26 @@ impl ConversionEngine {
             return;
         }
         self.settings_dirty = false;
+        self.settings.last_output_dir = if self.output_dir.is_empty() {
+            None
+        } else {
+            Some(self.output_dir.clone())
+        };
+        self.settings.last_target_format = self.target_format.clone();
+        self.settings.last_preset = preset_name(self.preset).to_string();
+        self.settings.show_images = self.show_images;
+        self.settings.show_videos = self.show_videos;
+        self.settings.show_audio = self.show_audio;
+        self.settings.skip_existing = self.skip_existing;
+        self.settings.strip_metadata = self.strip_metadata;
+        self.settings.two_pass = self.two_pass;
+        self.settings.use_hw = self.use_hw;
+        self.settings.hw_accel = self.hw_accel.clone();
+        self.settings.last_custom_quality = self.custom_quality;
+        self.settings.output_name_pattern = self.output_name_pattern.clone();
+        self.settings.save();
+    }
+
     pub fn check_ffmpeg(&mut self) {
         if self.ffmpeg_checked {
             return;
@@ -256,10 +341,10 @@ impl ConversionEngine {
             }
         }
 
-        if self.ffmpeg_path.is_some() && self.ffprobe_path.is_some() {
-            self.log("ffmpeg and ffprobe found on PATH");
+        if self.is_ffmpeg_ready() {
+            self.log("ffmpeg and ffprobe found");
         } else {
-            self.log("WARNING: ffmpeg or ffprobe not found on PATH");
+            self.log("WARNING: ffmpeg or ffprobe not found");
         }
     }
 
@@ -268,32 +353,13 @@ impl ConversionEngine {
     }
 
     fn suggest_output(&mut self) {
-        if self.input_paths.is_empty() {
+        if self.input_paths.is_empty() || !self.output_dir.is_empty() {
             return;
         }
-        if self.output_dir.is_empty() {
-            if let Some(parent) = Path::new(&self.input_paths[0]).parent() {
-                self.output_dir = parent.to_string_lossy().to_string();
-            }
+        if let Some(parent) = Path::new(&self.input_paths[0]).parent() {
+            self.output_dir = parent.to_string_lossy().to_string();
         }
         self.mark_dirty();
-    }
-
-    fn suggest_output_for_file(&self, input_file: &str, target_format: &str) -> String {
-        let stem = Path::new(input_file)
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy();
-        let ext: String = if target_format.starts_with('.') {
-            target_format.to_string()
-        } else {
-            format!(".{}", target_format)
-        };
-        let out_name = self.output_name_pattern.replace("{name}", &stem);
-        Path::new(&self.output_dir)
-            .join(format!("{}{}", out_name, ext))
-            .to_string_lossy()
-            .to_string()
     }
 
     pub fn filtered_formats(&self) -> Vec<(&'static str, &'static str)> {
@@ -312,32 +378,86 @@ impl ConversionEngine {
     fn filtered_formats_for_category(&self, input_category: &str) -> Vec<(&'static str, &'static str)> {
         ALL_FORMATS
             .iter()
-    pub fn add_file(&mut self, path: String) {
-        if !self.input_paths.contains(&path) {
-            self.input_paths.push(path.clone());
+            .filter(|(_, _, cat)| *cat == input_category)
+            .map(|(ext, label, _)| (*ext, *label))
+            .collect()
+    }
+
+    /// Pick a sensible default target format for a newly added file.
+    fn auto_format_for_file(&self, path: &str) -> String {
+        let mut available = self.filtered_formats_for_category(file_category(path));
+        if available.is_empty() {
+            available = self.filtered_formats();
         }
-        let cat = file_category(&path);
-        self.auto_select_format_for_file(&path);
-        self.file_targets.insert(path.clone(), self.target_format.clone());
-        self.log(&format!("Added input: {}", file_name_lossy(&path)));
+        match available.first() {
+            Some((ext, _)) => (*ext).to_string(),
+            None => self.target_format.clone(),
+        }
+    }
+
+    pub fn add_file(&mut self, path: String) {
+        if self.is_converting {
+            self.log("Cannot add files while converting");
+            return;
+        }
+        // Any change to the queue invalidates a pending overwrite confirmation, otherwise
+        // a file added after the prompt could be replaced without a second click.
+        self.overwrite_pending = false;
+        if self.input_paths.contains(&path) {
+            self.log(&format!("Already in the list: {}", file_name_lossy(&path)));
+            return;
+        }
+        if file_category(&path) == "unknown" {
+            self.log(&format!("Unsupported file: {}", file_name_lossy(&path)));
+            return;
+        }
+        let target = self.auto_format_for_file(&path);
+        self.input_paths.push(path.clone());
+        self.file_targets.insert(path.clone(), target);
+        self.file_progress.push(0.0);
+        self.file_status.push("Waiting".to_string());
+        self.suggest_output();
+        self.log(&format!("Added: {}", file_name_lossy(&path)));
+        self.mark_dirty();
     }
 
     pub fn remove_file(&mut self, index: usize) {
-        if index < self.input_paths.len() {
-            let path = self.input_paths.remove(index);
-            self.file_targets.remove(&path);
-            self.log(&format!("Removed: {}", file_name_lossy(&path)));
+        if self.is_converting {
+            self.log("Cannot remove files while converting");
+            return;
         }
+        self.overwrite_pending = false;
+        if index >= self.input_paths.len() {
+            return;
+        }
+        let path = self.input_paths.remove(index);
+        self.file_targets.remove(&path);
+        self.file_progress.remove(index);
+        self.file_status.remove(index);
+        self.log(&format!("Removed: {}", file_name_lossy(&path)));
+        self.mark_dirty();
     }
 
     pub fn clear_files(&mut self) {
+        if self.is_converting {
+            self.log("Cannot clear the queue while converting");
+            return;
+        }
+        self.overwrite_pending = false;
         self.input_paths.clear();
-        self.output_dir.clear();
         self.file_targets.clear();
+        self.file_progress.clear();
+        self.file_status.clear();
+        self.overall_progress = 0.0;
+        self.status_text = "Ready".to_string();
         self.mark_dirty();
     }
 
     pub fn add_folder(&mut self, dir: &str) {
+        if self.is_converting {
+            self.log("Cannot add files while converting");
+            return;
+        }
         let entries = match std::fs::read_dir(dir) {
             Ok(e) => e,
             Err(_) => {
@@ -347,12 +467,19 @@ impl ConversionEngine {
         };
         let mut files: Vec<String> = Vec::new();
         for entry in entries.flatten() {
-            let path_str = entry.path().to_string_lossy().to_string();
-            let cat = file_category(&path_str);
-            if cat == "unknown" {
+            let path = entry.path();
+            if !path.is_file() {
                 continue;
             }
-            let ext = Path::new(&path_str).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            let path_str = path.to_string_lossy().to_string();
+            if file_category(&path_str) == "unknown" {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_lowercase();
             if is_supported_output(&ext) {
                 files.push(path_str);
             }
@@ -369,12 +496,20 @@ impl ConversionEngine {
 
     pub fn set_file_format(&mut self, input_path: &str, format: String) {
         self.file_targets.insert(input_path.to_string(), format);
+        // The overwrite confirmation belongs to one batch only.
+        self.overwrite_pending = false;
+        self.mark_dirty();
     }
 
-    pub fn apply_format_to_all(&mut self) {
-        for path in &self.input_paths {
-            self.file_targets.insert(path.clone(), self.target_format.clone());
-        }
+    /// The dropdown reports labels, so resolve them back to extensions here.
+    pub fn set_file_format_by_label(&mut self, index: usize, label: &str) {
+        let Some(path) = self.input_paths.get(index).cloned() else {
+            return;
+        };
+        let format = ext_for_label(label)
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| self.target_format.clone());
+        self.set_file_format(&path, format);
     }
 
     pub fn get_formats_for_file(&self, index: usize) -> Vec<(&'static str, &'static str)> {
@@ -382,8 +517,7 @@ impl ConversionEngine {
             return vec![];
         }
         let path = &self.input_paths[index];
-        let cat = file_category(path);
-        self.filtered_formats_for_category(cat)
+        self.filtered_formats_for_category(file_category(path))
     }
 
     pub fn get_file_format(&self, index: usize) -> String {
@@ -391,110 +525,219 @@ impl ConversionEngine {
             return self.target_format.clone();
         }
         let path = &self.input_paths[index];
-        self.file_targets.get(path).cloned().unwrap_or_else(|| self.target_format.clone())
-    /// Start the batch conversion
+        self.file_targets
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| self.target_format.clone())
+    }
+
+    pub fn convert_button_text(&self) -> String {
+        if self.is_converting {
+            "Converting...".to_string()
+        } else if self.overwrite_pending {
+            "Click Again to Overwrite".to_string()
+        } else if self.input_paths.len() > 1 {
+            format!("Convert All ({} files)", self.input_paths.len())
+        } else {
+            "Convert File".to_string()
+        }
+    }
+
+    /// Files of the current batch that did not finish successfully (failed, waiting, or
+    /// never started). Only this batch's entries count: file_status also holds the
+    /// results of earlier runs, which used to inflate the summary.
+    fn batch_failed_count(&self) -> usize {
+        self.batch_queue
+            .iter()
+            .filter(|e| {
+                self.file_status
+                    .get(e.input_index)
+                    .map(|s| s != "done")
+                    .unwrap_or(true)
+            })
+            .count()
+    }
+
+    fn recompute_overall(&mut self) {
+        if self.batch_total == 0 {
+            self.overall_progress = 0.0;
+            return;
+        }
+        // batch_index counts queue entries, which can be fewer than input files when
+        // existing outputs were skipped, so look the progress up by input index.
+        let input_index = self
+            .batch_queue
+            .get(self.batch_index)
+            .map(|e| e.input_index)
+            .unwrap_or(0);
+        let current = self.file_progress.get(input_index).copied().unwrap_or(0.0);
+        let done = self.batch_index as f64 + current;
+        self.overall_progress = (done / self.batch_total as f64 * 100.0).clamp(0.0, 100.0);
+    }
+
+    /// Start the batch conversion.
     pub fn start_conversion(&mut self) {
+        if self.is_converting {
+            return;
+        }
         if self.input_paths.is_empty() {
-            if let Some(tx) = &self.tx {
-                let _ = tx.send(EngineMsg::Log("[ERROR] Please select at least one input file".to_string()));
-            }
+            self.log("Please select at least one input file");
             return;
         }
         if self.output_dir.is_empty() {
-            if let Some(tx) = &self.tx {
-                let _ = tx.send(EngineMsg::Log("[ERROR] Please specify an output directory".to_string()));
-            }
+            self.log("Please choose an output folder first");
+            return;
+        }
+        if !self.is_ffmpeg_ready() {
+            self.log("ffmpeg/ffprobe not found - cannot convert");
             return;
         }
 
         let mut queue: Vec<FileEntry> = Vec::new();
-        for input in &self.input_paths {
-            let target = self.file_targets.get(input).cloned().unwrap_or_else(|| self.target_format.clone());
-            let output = self.suggest_output_for_file(input, &target);
+        // Seed the used paths with every input so no output can replace another source file
+        // in the same batch (e.g. a.jpg -> a.png while a.png is also queued).
+        let mut taken: Vec<String> = self.input_paths.clone();
+        for (input_index, input) in self.input_paths.iter().enumerate() {
+            let target = self
+                .file_targets
+                .get(input)
+                .cloned()
+                .unwrap_or_else(|| self.target_format.clone());
+            let output_path = build_output_path(
+                &self.output_dir,
+                &self.output_name_pattern,
+                input,
+                &target,
+                &taken,
+            );
+            taken.push(output_path.clone());
             queue.push(FileEntry {
+                input_index,
                 input_path: input.clone(),
-                target_format: target,
-                output_path: output,
-                category: file_category(input),
+                output_path,
             });
         }
 
-        let overwrite_confirmed = self.overwrite_pending;
-        if !overwrite_confirmed {
-            let existing: Vec<&String> = queue.iter().filter(|e| Path::new(&e.output_path).exists()).map(|e| &e.output_path).collect();
-            if !existing.is_empty() {
+        // A confirmation only covers the click that follows it; starting a new batch must
+        // ask again rather than overwrite silently.
+        let overwrite_confirmed = std::mem::take(&mut self.overwrite_pending);
+
+        if self.skip_existing && !overwrite_confirmed {
+            // "Skip existing" means exactly that: drop those jobs instead of prompting.
+            let before = queue.len();
+            queue.retain(|e| !Path::new(&e.output_path).exists());
+            let skipped = before - queue.len();
+            if skipped > 0 {
+                self.log(&format!(
+                    "Skipped {} file(s) whose output already exists",
+                    skipped
+                ));
+            }
+            if queue.is_empty() {
+                self.log("Nothing to convert (output files already exist)");
+                return;
+            }
+        } else if !overwrite_confirmed {
+            let existing = queue
+                .iter()
+                .filter(|e| Path::new(&e.output_path).exists())
+                .count();
+            if existing > 0 {
                 self.overwrite_pending = true;
-                if let Some(tx) = &self.tx {
-                    let _ = tx.send(EngineMsg::Log(format!("{} output file(s) exist. Click 'Convert All' again to overwrite.", existing.len())));
-                }
+                self.log(&format!(
+                    "{} output file(s) already exist. Click convert again to overwrite.",
+                    existing
+                ));
                 return;
             }
         }
-        self.overwrite_pending = false;
 
-        if self.skip_existing && !overwrite_confirmed {
-            queue.retain(|e| !Path::new(&e.output_path).exists());
+        for p in self.file_progress.iter_mut() {
+            *p = 0.0;
         }
+        for s in self.file_status.iter_mut() {
+            *s = "Waiting".to_string();
+        }
+        self.batch_queue = queue;
+        self.batch_index = 0;
+        self.batch_total = self.batch_queue.len();
+        self.cancel_flag = Some(Arc::new(AtomicBool::new(false)));
+        self.cancelling = false;
+        self.is_converting = true;
+        self.overall_progress = 0.0;
+        self.status_text = format!("File 1 of {}", self.batch_total);
 
-        if self.ffmpeg_path.is_none() {
-            if let Some(tx) = &self.tx {
-                let _ = tx.send(EngineMsg::Log("[ERROR] ffmpeg not found - cannot convert".to_string()));
-            }
-            return;
-        }
+        let (tx, rx) = mpsc::channel();
+        self.tx = Some(tx);
+        self.rx = Some(rx);
+
+        self.start_next_batch_file();
+    }
+
     fn start_next_batch_file(&mut self) {
         if self.batch_index >= self.batch_queue.len() {
-            let succeeded = self.batch_queue.iter().filter(|e| Path::new(&e.output_path).exists()).count();
-            let failed = self.batch_total - succeeded;
-            self.is_converting = false;
-            self.cancelling = false;
-            self.cancel_flag = None;
-            self.batch_queue.clear();
-            self.batch_index = 0;
-            self.batch_total = 0;
-            
-            if let Some(tx) = &self.tx {
-                let _ = tx.send(EngineMsg::BatchFinished { total: self.batch_total, succeeded, failed });
-            }
-            self.mark_dirty();
+            let failed = self.batch_failed_count();
+            let total = self.batch_total;
+            self.finish_batch(total - failed, failed);
             return;
         }
 
         let entry = self.batch_queue[self.batch_index].clone();
+        let Some(ffmpeg) = self.ffmpeg_path.clone() else {
+            self.log("ffmpeg not found - cannot convert");
+            self.finish_batch(0, self.batch_total);
+            return;
+        };
+        let Some(ffprobe) = self.ffprobe_path.clone() else {
+            self.log("ffprobe not found - cannot convert");
+            self.finish_batch(0, self.batch_total);
+            return;
+        };
         let preset = self.preset;
         let custom_quality = self.custom_quality;
         let strip_metadata = self.strip_metadata;
         let two_pass = self.two_pass;
         let use_hw = self.use_hw;
         let hw_accel = self.hw_accel.clone();
-        let ffmpeg_clone = self.ffmpeg_path.as_ref().unwrap().clone();
-        let ffprobe_clone = self.ffprobe_path.as_ref().unwrap().clone();
-        let cancel_flag = self.cancel_flag.as_ref().unwrap().clone();
-        let tx = self.tx.as_ref().unwrap().clone();
-        let file_index = self.batch_index;
+        let cancel_flag = match &self.cancel_flag {
+            Some(flag) => flag.clone(),
+            None => {
+                self.log("Internal error: no cancel flag");
+                self.finish_batch(0, self.batch_total);
+                return;
+            }
+        };
+        let tx = match &self.tx {
+            Some(tx) => tx.clone(),
+            None => {
+                self.log("Internal error: no message channel");
+                self.finish_batch(0, self.batch_total);
+                return;
+            }
+        };
 
-        tx.send(EngineMsg::Status { file_index, status: format!("File {} of {}: {}", file_index + 1, self.batch_total, file_name_lossy(&entry.input_path)) }).ok();
-        tx.send(EngineMsg::Progress { file_index, progress: 0.0 }).ok();
-        self.log(&format!("Starting: {} → {}", file_name_lossy(&entry.input_path), file_name_lossy(&entry.output_path)));
+        let file_index = entry.input_index;
+        if let Some(status) = self.file_status.get_mut(file_index) {
+            *status = "Converting".to_string();
+        }
+        self.status_text = format!(
+            "File {} of {}: {}",
+            self.batch_index + 1,
+            self.batch_total,
+            file_name_lossy(&entry.input_path)
+        );
+        self.recompute_overall();
+        self.log(&format!(
+            "Starting: {} → {}",
+            file_name_lossy(&entry.input_path),
+            file_name_lossy(&entry.output_path)
+        ));
 
         thread::spawn(move || {
-            let total_duration = get_duration(&ffprobe_clone, &entry.input_path);
-            
-            let mut last_progress = -1.0;
-            let on_progress = |pct: f64, line: &str| {
-                if cancel_flag.load(Ordering::Relaxed) {
-                    return;
-                }
-                if (pct - last_progress).abs() >= 0.5 {
-                    last_progress = pct;
-                    tx.send(EngineMsg::Progress { file_index, progress: pct }).ok();
-                }
-                let _ = line;
-            };
-
+            let mut last_progress = -1.0_f64;
             let result = convert_file(
-                &ffmpeg_clone,
-                &ffprobe_clone,
+                &ffmpeg,
+                &ffprobe,
                 &entry.input_path,
                 &entry.output_path,
                 preset,
@@ -504,162 +747,164 @@ impl ConversionEngine {
                 use_hw,
                 &hw_accel,
                 &cancel_flag,
-                &mut |pct, line| on_progress(pct, line),
+                &mut |pct, _line| {
+                    if cancel_flag.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if (pct - last_progress).abs() >= 0.5 {
+                        last_progress = pct;
+                        let _ = tx.send(EngineMsg::Progress {
+                            file_index,
+                            progress: pct,
+                        });
+                    }
+                },
             );
 
-            if !cancel_flag.load(Ordering::Relaxed) {
-                tx.send(EngineMsg::FileFinished { file_index, result }).ok();
+            let result = if cancel_flag.load(Ordering::Relaxed) {
+                Err("Cancelled".to_string())
             } else {
-                tx.send(EngineMsg::FileFinished { file_index, result: Err("Cancelled".to_string()) }).ok();
-            }
+                result
+            };
+            let _ = tx.send(EngineMsg::FileFinished { file_index, result });
         });
     }
 
+    fn finish_batch(&mut self, succeeded: usize, failed: usize) {
+        let was_cancelled = self.cancelling;
+        self.is_converting = false;
+        self.cancelling = false;
+        self.cancel_flag = None;
+        self.batch_queue.clear();
+        self.batch_index = 0;
+        self.batch_total = 0;
+        self.status_text = if was_cancelled {
+            "Cancelled".to_string()
+        } else {
+            "Ready".to_string()
+        };
+        if failed == 0 && succeeded > 0 {
+            self.overall_progress = 100.0;
+        }
+        if was_cancelled {
+            self.log("Conversion cancelled");
+        } else {
+            self.log(&format!(
+                "Batch complete: {} succeeded, {} failed",
+                succeeded, failed
+            ));
+        }
+        self.mark_dirty();
+    }
+
     pub fn cancel_conversion(&mut self) {
+        if !self.is_converting {
+            return;
+        }
         if let Some(flag) = &self.cancel_flag {
             flag.store(true, Ordering::Relaxed);
         }
         self.cancelling = true;
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(EngineMsg::Log("Cancellation requested".to_string()));
-/// Helper: current time as HH:MM:SS
-fn now_hms() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let dur = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    let secs = dur.as_secs();
-    let h = (secs / 3600) % 24;
-    let m = (secs / 60) % 60;
-    let s = secs % 60;
-    format!("{:02}:{:02}:{:02}", h, m, s)
-}
-
-/// Helper: extract file name from path
-fn file_name_lossy(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string()
-}
-
-/// Get format label for display
-pub fn format_label(ext: &str) -> &'static str {
-    match ext {
-        "png" => "PNG Image",
-        "jpg" => "JPEG Image",
-        "webp" => "WEBP Image",
-        "bmp" => "BMP Image",
-        "gif" => "GIF Image",
-        "tiff" => "TIFF Image",
-        "heic" => "HEIC Image",
-        "avif" => "AVIF Image",
-        "mp4" => "MP4 Video",
-        "mkv" => "Matroska Video",
-        "webm" => "WebM Video",
-        "avi" => "AVI Video",
-        "mov" => "QuickTime Video",
-        "mp3" => "MP3 Audio",
-        "m4a" => "M4A Audio",
-        "aac" => "AAC Audio",
-        "opus" => "Opus Audio",
-        "wav" => "WAV Audio",
-        "flac" => "FLAC Audio",
-        "ogg" => "OGG Audio",
-        _ => "Unknown",
-    }
-}
-            let _ = tx.send(EngineMsg::Status { file_index: self.batch_index, status: "Cancelling...".to_string() });
-        }
+        self.status_text = "Cancelling...".to_string();
+        self.log("Cancellation requested");
     }
 
-    pub fn handle_messages(&mut self) {
-        let mut rx = self.take_receiver().unwrap();
+    /// Drain pending worker messages. Returns true when something changed.
+    pub fn handle_messages(&mut self) -> bool {
+        let Some(rx) = self.take_receiver() else {
+            return false;
+        };
+        let mut changed = false;
         let mut finished = false;
-        
+
         loop {
             match rx.try_recv() {
-                Ok(EngineMsg::Progress { file_index, progress }) => {
-                }
-                Ok(EngineMsg::Status { file_index, status }) => {
+                Ok(EngineMsg::Progress {
+                    file_index,
+                    progress,
+                }) => {
+                    changed = true;
+                    if let Some(p) = self.file_progress.get_mut(file_index) {
+                        *p = (progress / 100.0).clamp(0.0, 1.0);
+                    }
+                    self.recompute_overall();
                 }
                 Ok(EngineMsg::FileFinished { file_index, result }) => {
+                    changed = true;
+                    let name = self
+                        .input_paths
+                        .get(file_index)
+                        .map(|p| file_name_lossy(p))
+                        .unwrap_or_default();
                     match result {
                         Ok(()) => {
-                            self.log(&format!("✓ File {} of {} finished", file_index + 1, self.batch_total));
+                            if let Some(p) = self.file_progress.get_mut(file_index) {
+                                *p = 1.0;
+                            }
+                            if let Some(s) = self.file_status.get_mut(file_index) {
+                                *s = "done".to_string();
+                            }
+                            self.log(&format!("Finished: {}", name));
                         }
-                        Err(e) => {
-                            self.log(&format!("✗ File {} failed: {}", file_index + 1, e));
+                        Err(err) => {
+                            if let Some(s) = self.file_status.get_mut(file_index) {
+                                *s = "failed".to_string();
+                            }
+                            self.log(&format!("Failed: {} ({})", name, err));
                         }
                     }
-                    self.batch_index += 1;
-                    if self.batch_index < self.batch_queue.len() {
-                        self.start_next_batch_file();
-                    } else {
+
+                    if self.cancelling {
+                        let failed = self.batch_failed_count();
+                        let total = self.batch_total;
+                        self.finish_batch(total - failed, failed);
                         finished = true;
                         break;
                     }
-                }
-                Ok(EngineMsg::BatchFinished { total, succeeded, failed }) => {
-                    self.is_converting = false;
-                    self.cancelling = false;
-                    self.cancel_flag = None;
-                    self.overwrite_pending = false;
-                    self.batch_queue.clear();
-                    self.batch_index = 0;
-                    self.batch_total = 0;
-                    self.log(&format!("✓ Batch complete: {} succeeded, {} failed", succeeded, failed));
-                    self.mark_dirty();
-                    finished = true;
-                    break;
-                }
-                Ok(EngineMsg::Log(msg)) => {
+
+                    self.batch_index += 1;
+                    self.start_next_batch_file();
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    // The worker vanished without reporting (panic or killed process);
+                    // never leave the UI stuck on "Converting..." forever.
+                    if self.is_converting {
+                        self.log("Conversion stopped unexpectedly");
+                        let failed = self.batch_failed_count();
+                        let total = self.batch_total;
+                        self.finish_batch(total - failed, failed);
+                        changed = true;
+                    }
                     finished = true;
                     break;
                 }
             }
         }
-        
+
         if !finished {
             self.replace_receiver(rx);
-        }
-    }
-}
-        if self.ffprobe_path.is_none() {
-            if let Some(tx) = &self.tx {
-                let _ = tx.send(EngineMsg::Log("[ERROR] ffprobe not found - cannot convert".to_string()));
-            }
-            return;
+        } else {
+            self.save_settings_if_dirty();
         }
 
-        self.batch_queue = queue;
-        self.batch_index = 0;
-        self.batch_total = self.batch_queue.len();
-
-        let cancel_flag = std::sync::Arc::new(AtomicBool::new(false));
-        self.cancel_flag = Some(cancel_flag.clone());
-        self.cancelling = false;
-
-        self.is_converting = true;
-
-        let (tx, rx) = mpsc::channel();
-        self.tx = Some(tx.clone());
-        self.rx = Some(rx);
-
-        self.start_next_batch_file();
-    }
+        changed
     }
 
     pub fn set_output_dir(&mut self, dir: String) {
         self.output_dir = dir;
-        self.log(&format!("Output directory set to: {}", self.output_dir));
+        // A pending overwrite confirmation must not survive a change of destination.
+        self.overwrite_pending = false;
         self.mark_dirty();
     }
 
     pub fn set_output_name_pattern(&mut self, pattern: String) {
-        self.output_name_pattern = pattern;
+        self.output_name_pattern = if pattern.is_empty() {
+            "{name}".to_string()
+        } else {
+            pattern
+        };
+        self.overwrite_pending = false;
         self.mark_dirty();
     }
 
@@ -673,63 +918,41 @@ pub fn format_label(ext: &str) -> &'static str {
 
     pub fn set_custom_quality(&mut self, quality: u8) {
         self.custom_quality = quality.clamp(0, 100);
+        if self.preset != Preset::Custom {
+            self.preset = Preset::Custom;
+        }
         self.mark_dirty();
     }
+
+    pub fn log(&mut self, msg: &str) {
+        self.log_lines.push(format!("[{}] {}", now_hms(), msg));
+        if self.log_lines.len() > 500 {
+            let overflow = self.log_lines.len() - 500;
+            self.log_lines.drain(0..overflow);
+        }
+    }
 }
-            .filter(|(_, _, cat)| *cat == input_category)
-            .filter(|(_, _, cat)| match *cat {
-                "image" => self.show_images,
-                "video" => self.show_videos,
-                "audio" => self.show_audio,
-                _ => true,
-            })
-            .map(|(ext, label, _)| (*ext, *label))
-            .collect()
-    }
 
-    pub fn auto_select_format_for_file(&mut self, path: &str) {
-        let input_cat = file_category(path);
-        let mut available = self.filtered_formats_for_category(input_cat);
-        if available.is_empty() {
-            available = self.filtered_formats();
-        }
-        if let Some((first_ext, _)) = available.first() {
-            if self.target_format != *first_ext {
-                self.target_format = first_ext.to_string();
-                self.suggest_output();
-            }
-        }
+impl Drop for ConversionEngine {
+    fn drop(&mut self) {
+        self.save_settings_if_dirty();
     }
-        self.settings.last_input_path = self.input_paths.first().cloned();
-        self.settings.last_output_dir = if self.output_dir.is_empty() {
-            None
-        } else {
-            Some(self.output_dir.clone())
-        };
-        self.settings.last_target_format = self.target_format.clone();
-        self.settings.last_preset = match self.preset {
-            Preset::Small => "Small".to_string(),
-            Preset::Medium => "Medium".to_string(),
-            Preset::High => "High".to_string(),
-            Preset::Max => "Max".to_string(),
-            Preset::Custom => "Custom".to_string(),
-        };
-        self.settings.show_images = self.show_images;
-        self.settings.show_videos = self.show_videos;
-        self.settings.show_audio = self.show_audio;
-        self.settings.skip_existing = self.skip_existing;
-        self.settings.strip_metadata = self.strip_metadata;
-        self.settings.two_pass = self.two_pass;
-        self.settings.use_hw = self.use_hw;
-        self.settings.hw_accel = self.hw_accel.clone();
-        self.settings.last_custom_quality = self.custom_quality;
-        self.settings.save();
-    }
+}
 
-    fn log(&self, msg: &str) {
-        let entry = format!("[{}] {}", now_hms(), msg);
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(EngineMsg::Log(entry));
-        }
-    }
+/// Helper: current time as HH:MM:SS
+fn now_hms() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let dur = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let secs = dur.as_secs();
+    let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
+    format!("{:02}:{:02}:{:02}", h, m, s)
+}
+
+/// Helper: extract file name from path
+fn file_name_lossy(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string()
 }

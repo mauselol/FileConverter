@@ -1,10 +1,10 @@
 use std::process::{Command, Stdio};
-use std::io::{BufRead, BufReader};
+use std::io::{BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::mpsc;
 use std::sync::OnceLock;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -21,12 +21,6 @@ pub fn find_ffprobe() -> Option<String> {
     which::which("ffprobe")
         .ok()
         .map(|p| p.to_string_lossy().to_string())
-}
-
-/// Checks whether ffmpeg and ffprobe are both available on the system.
-#[allow(dead_code)]
-pub fn ffmpeg_available() -> bool {
-    find_ffmpeg().is_some() && find_ffprobe().is_some()
 }
 
 /// Gets the duration of a media file in seconds using ffprobe.
@@ -66,7 +60,7 @@ pub fn get_duration(ffprobe_path: &str, input_file: &str) -> Option<f64> {
 ///
 /// Returns `Ok(())` on success, or `Err(String)` with the ffmpeg stderr output
 /// (useful for showing the user what went wrong).
-/// `cancel_flag` is checked between stderr lines; if set, ffmpeg is killed.
+/// `cancel_flag` is polled while ffmpeg runs; if set, ffmpeg is killed promptly.
 pub fn run_ffmpeg_with_progress<F>(
     ffmpeg_path: &str,
     args: &[&str],
@@ -94,7 +88,7 @@ where
         None => return Err("Failed to capture ffmpeg output".to_string()),
     };
 
-    let reader = BufReader::new(stderr);
+    let mut reader = BufReader::new(stderr);
     // Compile the progress regex once, lazily, and handle compile failure gracefully.
     static TIME_RE: OnceLock<Result<regex_lite::Regex, String>> = OnceLock::new();
     let time_re = match TIME_RE.get_or_init(|| {
@@ -106,49 +100,103 @@ where
     };
     let mut stderr_output = String::new();
 
-    // Timeout watcher: kill ffmpeg if it runs longer than 30 minutes.
-    let kill_flag = Arc::new(AtomicBool::new(false));
-    let kill_flag_watcher = kill_flag.clone();
-    let child_id = child.id();
+    // ffmpeg rewrites its progress line in place, separated by '\r', and only ends
+    // real messages with '\n'. A line-based reader therefore delivers the whole stats
+    // block at once when ffmpeg exits, so split segments on either terminator (empty
+    // segments from the '\n' half of a CRLF pair are skipped, and a multi-byte UTF-8
+    // character can't straddle a segment boundary because only whole segments decode).
+    //
+    // The pipe is drained on its own thread so that the loop below can poll the cancel
+    // flag even while ffmpeg is not writing anything: a blocking read would otherwise
+    // keep a cancel waiting until the next stats update, or until ffmpeg exits.
+    let (tx, rx) = mpsc::channel::<Result<String, std::io::Error>>();
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(1800));
-        kill_flag_watcher.store(true, Ordering::Relaxed);
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &child_id.to_string(), "/F", "/T"])
-            .status();
-    });
-
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(e) => return Err(format!("Error reading ffmpeg output: {}", e)),
-        };
-        stderr_output.push_str(&line);
-        stderr_output.push('\n');
-
-        // Check cancellation or timeout between lines
-        if cancel_flag.load(Ordering::Relaxed) || kill_flag.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Conversion cancelled".to_string());
-        }
-
-        if let Some(caps) = time_re.captures(&line) {
-            if let Some(duration) = total_duration {
-                if duration > 0.0 {
-                    let h: f64 = caps[1].parse().unwrap_or(0.0);
-                    let m: f64 = caps[2].parse().unwrap_or(0.0);
-                    let s: f64 = caps[3].parse().unwrap_or(0.0);
-                    let current = h * 3600.0 + m * 60.0 + s;
-                    let pct = (current / duration * 100.0).clamp(0.0, 100.0);
-                    on_progress(pct, &line);
+        let mut chunk = [0u8; 8192];
+        let mut segment: Vec<u8> = Vec::new();
+        loop {
+            let read = match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            };
+            for &byte in &chunk[..read] {
+                if byte != b'\r' && byte != b'\n' {
+                    segment.push(byte);
+                    continue;
+                }
+                if segment.is_empty() {
+                    continue;
+                }
+                let line = String::from_utf8_lossy(&segment).into_owned();
+                segment.clear();
+                if tx.send(Ok(line)).is_err() {
+                    return; // receiver is gone, so the conversion already returned
                 }
             }
         }
+        // Keep trailing text that ffmpeg ended without a terminator.
+        if !segment.is_empty() {
+            let _ = tx.send(Ok(String::from_utf8_lossy(&segment).into_owned()));
+        }
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(1800);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(line)) => {
+                stderr_output.push_str(&line);
+                stderr_output.push('\n');
+                // A long encode prints megabytes of stats. Only the tail matters for the
+                // error message, so keep memory bounded instead of growing forever.
+                const MAX_STDERR: usize = 256 * 1024;
+                if stderr_output.len() > MAX_STDERR {
+                    let mut cut = stderr_output.len() - MAX_STDERR / 2;
+                    while cut < stderr_output.len() && !stderr_output.is_char_boundary(cut) {
+                        cut += 1;
+                    }
+                    stderr_output.drain(..cut);
+                }
+
+                if let Some(caps) = time_re.captures(&line) {
+                    if let Some(duration) = total_duration {
+                        if duration > 0.0 {
+                            let h: f64 = caps[1].parse().unwrap_or(0.0);
+                            let m: f64 = caps[2].parse().unwrap_or(0.0);
+                            let s: f64 = caps[3].parse().unwrap_or(0.0);
+                            let current = h * 3600.0 + m * 60.0 + s;
+                            let pct = (current / duration * 100.0).clamp(0.0, 100.0);
+                            on_progress(pct, &line);
+                        }
+                    }
+                }
+            }
+            Ok(Err(e)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Error reading ffmpeg output: {}", e));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let cancelled = cancel_flag.load(Ordering::Relaxed);
+                let timed_out = Instant::now() >= deadline;
+                if cancelled || timed_out {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(if cancelled {
+                        "Conversion cancelled".to_string()
+                    } else {
+                        "Conversion timed out after 30 minutes".to_string()
+                    });
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
 
-    // Final cancellation/timeout check after stream ends
-    if cancel_flag.load(Ordering::Relaxed) || kill_flag.load(Ordering::Relaxed) {
+    // Final cancellation check after the stream ends.
+    if cancel_flag.load(Ordering::Relaxed) {
         let _ = child.kill();
         let _ = child.wait();
         return Err("Conversion cancelled".to_string());

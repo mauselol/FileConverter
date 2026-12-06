@@ -1,6 +1,6 @@
 # File Converter
 
-A modern, lightweight file converter for Windows built with **Rust** and **egui**. Convert images, videos, and audio between formats using ffmpeg under the hood.
+A modern, lightweight file converter for Windows built with **Rust** and **Slint**. Convert images, videos, and audio between formats using ffmpeg under the hood.
 
 ## Features
 
@@ -9,8 +9,8 @@ A modern, lightweight file converter for Windows built with **Rust** and **egui*
 - 🎵 **Audio**: MP3, WAV, FLAC, OGG, AAC, M4A, WMA
 - 📁 **Drag & drop** — drag files directly onto the window
 - 🎯 **Auto format suggestions** — drops an image? It suggests PNG/JPG/WEBP. Drops a video? It suggests MP4/MKV/WEBM.
-- ⚙️ **Quality presets** — Small, Medium, High
-- 💾 **Remembers your settings** — last input folder, format, and preset
+- ⚙️ **Quality presets** — Small, Medium, High, Max, and Custom
+- 💾 **Remembers your settings** — output folder, format, preset, and options
 - 📊 **Progress tracking** with live progress bar and log
 - 🖥️ **Clean dark-themed GUI**
 
@@ -58,10 +58,13 @@ The release binary will be at `target/release/fileconverterrust.exe`.
 
 ```
 src/
-├── main.rs       # eframe entry point
-├── app.rs        # GUI (egui), drag-and-drop, settings
-├── converter.rs  # ffmpeg argument building, path validation
+├── main.rs       # entry point, Explorer "Convert with" menu
+├── slint_ui.rs   # window, callbacks, drag-and-drop
+├── engine.rs     # conversion queue, settings, progress
+├── converter.rs  # ffmpeg argument building, output naming
 └── ffmpeg.rs     # ffmpeg/ffprobe detection, duration probing, progress parsing
+ui/
+└── main.slint    # declarative UI layout
 ```
 
 ## Contributing
@@ -75,6 +78,5 @@ Pull requests are welcome! For major changes, please open an issue first to disc
 ## Acknowledgments
 
 - [ffmpeg](https://ffmpeg.org/) — the conversion engine
-- [egui](https://github.com/emilk/egui) — the immediate mode GUI library
-- [eframe](https://github.com/emilk/egui/tree/master/crates/eframe) — native application framework
+- [Slint](https://slint.dev/) — the declarative GUI toolkit
 - [rfd](https://github.com/RustFileDialog/rust-file-dialog) — native file dialogs

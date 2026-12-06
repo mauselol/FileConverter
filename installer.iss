@@ -3,7 +3,7 @@
 
 [Setup]
 AppName=File Converter
-AppVersion=0.3.5
+AppVersion=0.4.0
 AppPublisher=mauselol
 AppPublisherURL=https://github.com/mauselol/FileConverter
 AppSupportURL=https://github.com/mauselol/FileConverter/issues
@@ -13,7 +13,7 @@ DefaultGroupName=File Converter
 AllowNoIcons=yes
 LicenseFile=LICENSE
 OutputDir=.
-OutputBaseFilename=FileConverter-Setup-0.3.5
+OutputBaseFilename=FileConverter-Setup-0.4.0
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

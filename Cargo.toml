@@ -1,23 +1,16 @@
 [package]
 name = "fileconverterrust"
-version = "0.3.5"
+version = "0.4.0"
 edition = "2024"
 
 [dependencies]
-eframe = "0.29"
-egui = "0.29"
 rfd = "0.14"
 which = "6"
 regex-lite = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
-slint = "1.19.1"
+slint = { version = "1.19.1", features = ["unstable-winit-030"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
-
-[[bin]]
-name = "fileconverterrust-slint"
-path = "src/main_slint.rs"
-required-features = []

@@ -5,6 +5,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -34,8 +37,10 @@ jobs:
       - name: Update version in installer script
         run: |
           $tag = "${{ github.ref_name }}" -replace '^v', ''
-          (Get-Content installer.iss) -replace 'AppVersion=0.1.0', "AppVersion=$tag" | Set-Content installer.iss
-          (Get-Content installer.iss) -replace 'OutputBaseFilename=FileConverter-Setup-0.1.0', "OutputBaseFilename=FileConverter-Setup-$tag" | Set-Content installer.iss
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          if ($cargo -ne $tag) { throw "Tag $tag does not match Cargo.toml version $cargo" }
+          (Get-Content installer.iss) -replace 'AppVersion=[0-9.]+', "AppVersion=$tag" | Set-Content installer.iss
+          (Get-Content installer.iss) -replace 'OutputBaseFilename=FileConverter-Setup-[0-9.]+', "OutputBaseFilename=FileConverter-Setup-$tag" | Set-Content installer.iss
 
       - name: Find Inno Setup compiler
         run: |
@@ -52,5 +57,6 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: FileConverter-Setup-*.exe
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
