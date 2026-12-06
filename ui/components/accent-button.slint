@@ -1,0 +1,99 @@
+import { Theme } from "../theme.slint";
+
+// Primary action: a dark fill with a 1px gradient frame. The frame is a
+// rounded Path stroke rather than an inset rectangle, so every renderer paints
+// the dark fill and neon border. Hover adds a glow.
+export component AccentButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 46px;
+    border-radius: Theme.radius-md;
+    background: !root.enabled
+        ? Theme.field
+        : (touch.has-hover ? Theme.action-fill-hover : Theme.action-fill);
+
+    drop-shadow-color: touch.has-hover && root.enabled ? Theme.accent-glow : transparent;
+    drop-shadow-blur: touch.has-hover && root.enabled ? 24px : 0px;
+    drop-shadow-offset-y: 3px;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    animate background { duration: 150ms; easing: ease-out; }
+    animate drop-shadow-color { duration: 150ms; easing: ease-out; }
+    animate drop-shadow-blur { duration: 150ms; easing: ease-out; }
+
+    // 1px rounded frame, inset by half its width so it stays inside.
+    Path {
+        width: 100%;
+        height: 100%;
+        fill: transparent;
+        stroke: root.enabled ? Theme.accent-gradient : Theme.border;
+        stroke-width: Theme.line;
+
+        MoveTo { x: 12; y: 0.5; }
+        LineTo { x: root.width / 1px - 12; y: 0.5; }
+        ArcTo { x: root.width / 1px - 0.5; y: 12; radius-x: 12; radius-y: 12; sweep: true; }
+        LineTo { x: root.width / 1px - 0.5; y: root.height / 1px - 12; }
+        ArcTo { x: root.width / 1px - 12; y: root.height / 1px - 0.5; radius-x: 12; radius-y: 12; sweep: true; }
+        LineTo { x: 12; y: root.height / 1px - 0.5; }
+        ArcTo { x: 0.5; y: root.height / 1px - 12; radius-x: 12; radius-y: 12; sweep: true; }
+        LineTo { x: 0.5; y: 12; }
+        ArcTo { x: 12; y: 0.5; radius-x: 12; radius-y: 12; sweep: true; }
+    }
+
+    // Focus ring inside the frame.
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: Theme.radius-md - 2px;
+        background: transparent;
+        border-width: focus-scope.has-focus && root.enabled ? Theme.line : 0px;
+        border-color: Theme.text;
+
+        animate border-color { duration: 150ms; easing: ease-out; }
+    }
+
+    Text {
+        text: root.text;
+        width: 100%;
+        height: 100%;
+        color: root.enabled ? Theme.text : Theme.text-secondary;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            focus-scope.focus();
+            root.clicked();
+        }
+    }
+
+    focus-scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

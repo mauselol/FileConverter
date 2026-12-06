@@ -1,0 +1,71 @@
+import { Theme } from "../theme.slint";
+import { Surface } from "surface.slint";
+import { GhostButton } from "ghost-button.slint";
+import { TextField } from "text-field.slint";
+
+// Shared output controls used by the conversion workspace.
+export component OutputForm inherits Surface {
+    in property <string> output_dir;
+    in property <string> output_name_pattern;
+    in property <bool> enabled: true;
+
+    callback browse;
+    callback dir_edited(string);
+    callback pattern_edited(string);
+
+    width: 100%;
+
+    VerticalLayout {
+        width: 100%;
+        padding: 14px;
+        spacing: 10px;
+
+        Text {
+            text: "OUTPUT";
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 1.4px;
+            color: Theme.text-secondary;
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            TextField {
+                text: root.output_dir;
+                placeholder-text: "Choose a folder...";
+                enabled: root.enabled;
+                horizontal-stretch: 1;
+                edited(text) => { root.dir_edited(text); }
+            }
+
+            GhostButton {
+                text: "Browse";
+                width: 82px;
+                height: 36px;
+                enabled: root.enabled;
+                clicked => { root.browse(); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            TextField {
+                text: root.output_name_pattern;
+                placeholder-text: "{name}";
+                enabled: root.enabled;
+                horizontal-stretch: 1;
+                edited(text) => { root.pattern_edited(text); }
+            }
+
+            Text {
+                text: "{name} = original name";
+                font-size: 10px;
+                color: Theme.text-secondary;
+                width: 118px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

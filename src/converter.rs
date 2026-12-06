@@ -79,17 +79,17 @@ impl Preset {
 pub const VIDEO_TARGETS: &[&str] = &["mp4", "mkv", "webm", "avi", "mov"];
 
 /// Image extensions recognized by the converter.
-const IMAGE_EXTS: &[&str] = &[
+pub(crate) const IMAGE_EXTS: &[&str] = &[
     "jpg", "jpeg", "png", "webp", "bmp", "tiff", "tif", "gif", "ico", "heic", "avif",
 ];
 
 /// Video extensions recognized by the converter.
-const VIDEO_EXTS: &[&str] = &[
+pub(crate) const VIDEO_EXTS: &[&str] = &[
     "mp4", "mkv", "webm", "avi", "mov", "wmv", "flv", "m4v", "mpeg", "mpg", "ts", "m2ts",
 ];
 
 /// Audio-only extensions recognized by the converter.
-const AUDIO_EXTS: &[&str] = &[
+pub(crate) const AUDIO_EXTS: &[&str] = &[
     "mp3", "wav", "flac", "ogg", "aac", "m4a", "opus", "wma",
 ];
 

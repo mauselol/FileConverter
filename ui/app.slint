@@ -1,0 +1,636 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FileItem } from "models.slint";
+import { Sidebar } from "components/sidebar.slint";
+import { Surface } from "components/surface.slint";
+import { AccentButton } from "components/accent-button.slint";
+import { GhostButton } from "components/ghost-button.slint";
+import { DropZone } from "components/drop-zone.slint";
+import { ProgressBar } from "components/progress-bar.slint";
+import { PresetButton } from "components/preset-button.slint";
+import { AccentSlider } from "components/accent-slider.slint";
+import { ToggleSwitch } from "components/toggle-switch.slint";
+import { StatusDot } from "components/status-dot.slint";
+import { FileQueue } from "components/file-queue.slint";
+import { OutputForm } from "components/output-form.slint";
+
+// The window keeps the exact Rust-facing surface from the previous UI:
+// same callbacks, same property names and types. Only the presentation and
+// the private page state are new.
+export component MainWindow inherits Window {
+    width: 780px;
+    height: 800px;
+    title: "File Converter";
+    default-font-family: "Segoe UI";
+    background: Theme.background;
+
+    // ---- Engine callbacks (must not be renamed) ----
+    callback add_files;
+    callback add_folder;
+    callback remove_file(int);
+    callback clear_files;
+    callback browse_output;
+    callback change_file_format(int, string);
+    callback set_output_dir(string);
+    callback set_output_name_pattern(string);
+    callback set_preset(string);
+    callback set_custom_quality(float);
+    callback toggle_show_images(bool);
+    callback toggle_show_videos(bool);
+    callback toggle_show_audio(bool);
+    callback toggle_skip_existing(bool);
+    callback toggle_strip_metadata(bool);
+    callback toggle_two_pass(bool);
+    callback toggle_use_hw(bool);
+    callback start_conversion;
+    callback cancel_conversion;
+
+    // ---- Engine state (must not be renamed or retyped) ----
+    in-out property <[FileItem]> file_list: [];
+    in-out property <bool> is_converting: false;
+    in-out property <bool> ffmpeg_ready: false;
+    in-out property <string> quality_preset: "Medium";
+    in-out property <float> quality_value: 55;
+    // Filled in by Rust: no string interpolation in the UI, so the label can never show
+    // template syntax instead of a number.
+    in-out property <string> quality_text: "55%";
+    in-out property <string> queued_text: "0 queued";
+    in-out property <string> output_dir: "";
+    in-out property <string> output_name_pattern: "{name}";
+    in-out property <string> target_format: "png";
+    in-out property <bool> show_images: true;
+    in-out property <bool> show_videos: true;
+    in-out property <bool> show_audio: true;
+    in-out property <bool> skip_existing: true;
+    in-out property <bool> strip_metadata: false;
+    in-out property <bool> two_pass: false;
+    in-out property <bool> use_hw: false;
+    in-out property <string> hw_accel: "auto";
+    in-out property <float> overall_progress: 0;
+    in-out property <string> status_text: "Ready";
+    in-out property <string> convert_button_text: "Convert File";
+    in-out property <string> log_text: "";
+
+    // UI-only navigation state; Rust never has to touch this.
+    private property <int> current_page: 0;
+
+    Rectangle {
+        background: Theme.background;
+
+        // Global shortcuts live in an enclosing scope so they still fire
+        // while a text field has focus. Ctrl+O / Ctrl+Enter use the capture
+        // phase; Escape only cancels an active conversion so popups can
+        // consume it first.
+        shortcut-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+            accessible-role: none;
+            init => { self.focus(); }
+
+            capture-key-pressed(event) => {
+                if (event.modifiers.control && (event.text == Key.O || event.text == "O")) {
+                    if (event.modifiers.shift) {
+                        root.add_folder();
+                    } else {
+                        root.add_files();
+                    }
+                    return accept;
+                }
+                if (event.modifiers.control && event.text == Key.Return) {
+                    if (root.file_list.length > 0 && !root.is_converting && root.ffmpeg_ready) {
+                        root.start_conversion();
+                    }
+                    return accept;
+                }
+                if (event.modifiers.control && event.text == Key.Digit1) {
+                    root.current_page = 0;
+                    return accept;
+                }
+                if (event.modifiers.control && event.text == Key.Digit2) {
+                    root.current_page = 1;
+                    return accept;
+                }
+                if (event.modifiers.control && event.text == Key.Digit3) {
+                    root.current_page = 2;
+                    return accept;
+                }
+                return reject;
+            }
+
+            key-pressed(event) => {
+                if (event.text == Key.Escape && root.is_converting) {
+                    root.cancel_conversion();
+                    return accept;
+                }
+                return reject;
+            }
+
+            HorizontalLayout {
+            padding: 16px;
+            spacing: 16px;
+
+            Sidebar {
+                current_page: root.current_page;
+                ffmpeg_ready: root.ffmpeg_ready;
+                file_count: root.file_list.length;
+                navigate(page) => { root.current_page = page; }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 14px;
+
+                // =========================================================
+                // Convert
+                // =========================================================
+                if root.current_page == 0 : ScrollView {
+                    vertical-stretch: 1;
+                    width: 100%;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                    VerticalLayout {
+                        width: 100%;
+                        padding-right: 6px;
+                        spacing: 14px;
+
+                        VerticalLayout {
+                            spacing: 3px;
+
+                            Text {
+                                text: "Convert";
+                                font-size: 24px;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+
+                            Text {
+                                text: "Drop your media, pick a format, and convert without leaving the flow.";
+                                font-size: 14px;
+                                color: Theme.text-secondary;
+                            }
+                        }
+
+                        DropZone {
+                            browse_files => { root.add_files(); }
+                            add_folder => { root.add_folder(); }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+
+                            Text {
+                                text: "Files";
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: root.queued_text;
+                                font-size: 11px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+
+                            GhostButton {
+                                text: "Add files";
+                                width: 88px;
+                                height: 28px;
+                                enabled: !root.is_converting;
+                                clicked => { root.add_files(); }
+                            }
+                        }
+
+                        // Scrollable file queue.
+                        FileQueue {
+                            width: 100%;
+                            height: 198px;
+                            files: root.file_list;
+                            busy: root.is_converting;
+                            format_changed(index, label) => {
+                                root.change_file_format(index, label);
+                            }
+                            remove(index) => { root.remove_file(index); }
+                        }
+
+                        // Output controls.
+                        OutputForm {
+                            output_dir: root.output_dir;
+                            output_name_pattern: root.output_name_pattern;
+                            enabled: !root.is_converting;
+                            browse => { root.browse_output(); }
+                            dir_edited(text) => {
+                                root.output_dir = text;
+                                root.set_output_dir(text);
+                            }
+                            pattern_edited(text) => {
+                                root.output_name_pattern = text;
+                                root.set_output_name_pattern(text);
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // Queue
+                // =========================================================
+                if root.current_page == 1 : VerticalLayout {
+                    vertical-stretch: 1;
+                    width: 100%;
+                    spacing: 14px;
+
+                    HorizontalLayout {
+                        width: 100%;
+                        spacing: 10px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 3px;
+
+                            Text {
+                                text: "Queue";
+                                font-size: 24px;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+
+                            Text {
+                                text: root.queued_text + " · formats can be changed per file";
+                                font-size: 14px;
+                                color: Theme.text-secondary;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            GhostButton {
+                                text: "Add files";
+                                width: 88px;
+                                height: 28px;
+                                enabled: !root.is_converting;
+                                clicked => { root.add_files(); }
+                            }
+                        }
+                    }
+
+                    FileQueue {
+                        vertical-stretch: 1;
+                        width: 100%;
+                        files: root.file_list;
+                        busy: root.is_converting;
+                        empty_title: "The queue is empty";
+                        empty_hint: "Use Add files to queue some media";
+                        format_changed(index, label) => {
+                            root.change_file_format(index, label);
+                        }
+                        remove(index) => { root.remove_file(index); }
+                    }
+                }
+
+                // =========================================================
+                // Settings
+                // =========================================================
+                if root.current_page == 2 : ScrollView {
+                    vertical-stretch: 1;
+                    width: 100%;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                    VerticalLayout {
+                        width: 100%;
+                        padding-right: 6px;
+                        padding-bottom: 12px;
+                        spacing: 14px;
+
+                        VerticalLayout {
+                            spacing: 3px;
+
+                            Text {
+                                text: "Settings";
+                                font-size: 24px;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+
+                            Text {
+                                text: "Tune quality and conversion behavior.";
+                                font-size: 14px;
+                                color: Theme.text-secondary;
+                            }
+                        }
+
+                        // Quality.
+                        Surface {
+                            width: 100%;
+
+                            VerticalLayout {
+                                width: 100%;
+                                padding: 14px;
+                                spacing: 12px;
+
+                                Text {
+                                    text: "QUALITY";
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    letter-spacing: 1.4px;
+                                    color: Theme.text-secondary;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+
+                                    for p in [ "Small", "Medium", "High", "Max", "Custom" ] : PresetButton {
+                                        text: p;
+                                        active: root.quality_preset == p;
+                                        clicked => { root.set_preset(p); }
+                                    }
+
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+
+                                    Text {
+                                        text: root.quality_preset == "Custom" ? "CUSTOM" : "PRESET";
+                                        font-size: 10px;
+                                        font-weight: 600;
+                                        letter-spacing: 0.8px;
+                                        color: Theme.text-secondary;
+                                        width: 58px;
+                                        vertical-alignment: center;
+                                    }
+
+                                    AccentSlider {
+                                        horizontal-stretch: 1;
+                                        value: root.quality_value;
+                                        minimum: 0;
+                                        maximum: 100;
+                                        enabled: root.quality_preset == "Custom";
+                                        changed(value) => {
+                                            root.quality_value = value;
+                                            root.set_custom_quality(value);
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.quality_text;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: Theme.text;
+                                        width: 40px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Behavior.
+                        Surface {
+                            width: 100%;
+
+                            VerticalLayout {
+                                width: 100%;
+                                padding: 14px;
+                                spacing: 12px;
+
+                                Text {
+                                    text: "BEHAVIOR";
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    letter-spacing: 1.4px;
+                                    color: Theme.text-secondary;
+                                }
+
+                                HorizontalLayout {
+                                    width: 100%;
+                                    spacing: 18px;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+
+                                        Text {
+                                            text: "CATEGORIES";
+                                            font-size: 9px;
+                                            font-weight: 600;
+                                            letter-spacing: 1.2px;
+                                            color: Theme.text-secondary;
+                                        }
+
+                                        ToggleSwitch {
+                                            label: "Images";
+                                            checked: root.show_images;
+                                            toggled(checked) => {
+                                                root.show_images = checked;
+                                                root.toggle_show_images(checked);
+                                            }
+                                        }
+
+                                        ToggleSwitch {
+                                            label: "Videos";
+                                            checked: root.show_videos;
+                                            toggled(checked) => {
+                                                root.show_videos = checked;
+                                                root.toggle_show_videos(checked);
+                                            }
+                                        }
+
+                                        ToggleSwitch {
+                                            label: "Audio";
+                                            checked: root.show_audio;
+                                            toggled(checked) => {
+                                                root.show_audio = checked;
+                                                root.toggle_show_audio(checked);
+                                            }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+
+                                        Text {
+                                            text: "OPTIONS";
+                                            font-size: 9px;
+                                            font-weight: 600;
+                                            letter-spacing: 1.2px;
+                                            color: Theme.text-secondary;
+                                        }
+
+                                        ToggleSwitch {
+                                            label: "Skip existing";
+                                            checked: root.skip_existing;
+                                            toggled(checked) => {
+                                                root.skip_existing = checked;
+                                                root.toggle_skip_existing(checked);
+                                            }
+                                        }
+
+                                        ToggleSwitch {
+                                            label: "Strip metadata";
+                                            checked: root.strip_metadata;
+                                            toggled(checked) => {
+                                                root.strip_metadata = checked;
+                                                root.toggle_strip_metadata(checked);
+                                            }
+                                        }
+
+                                        ToggleSwitch {
+                                            label: "Two-pass";
+                                            checked: root.two_pass;
+                                            toggled(checked) => {
+                                                root.two_pass = checked;
+                                                root.toggle_two_pass(checked);
+                                            }
+                                        }
+
+                                        ToggleSwitch {
+                                            label: "HW decode";
+                                            checked: root.use_hw;
+                                            toggled(checked) => {
+                                                root.use_hw = checked;
+                                                root.toggle_use_hw(checked);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Activity log.
+                        Surface {
+                            width: 100%;
+
+                            VerticalLayout {
+                                width: 100%;
+                                padding: 14px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: "ACTIVITY";
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    letter-spacing: 1.4px;
+                                    color: Theme.text-secondary;
+                                }
+
+                                Surface {
+                                    width: 100%;
+                                    height: 112px;
+                                    fill: Theme.background;
+                                    radius: Theme.radius-sm;
+                                    shadow: false;
+
+                                    ScrollView {
+                                        width: 100%;
+                                        height: 100%;
+                                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                                        VerticalLayout {
+                                            width: 100%;
+                                            padding: 8px;
+
+                                            Text {
+                                                text: root.log_text;
+                                                font-family: "Consolas";
+                                                font-size: 10px;
+                                                color: Theme.text-secondary;
+                                                width: 100%;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =========================================================
+                // Bottom action bar (pinned on every page)
+                // =========================================================
+                Surface {
+                    width: 100%;
+                    radius: Theme.radius-lg;
+
+                    VerticalLayout {
+                        width: 100%;
+                        padding: 14px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 8px;
+
+                            StatusDot {
+                                tone: !root.ffmpeg_ready
+                                    ? Theme.error
+                                    : (root.is_converting ? Theme.accent : Theme.success);
+                            }
+
+                            Text {
+                                text: root.status_text;
+                                font-size: 11px;
+                                color: Theme.text-secondary;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: left;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: root.is_converting
+                                    ? "Esc cancels"
+                                    : "Ctrl+O add · Ctrl+Enter convert";
+                                font-size: 10px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        ProgressBar {
+                            width: 100%;
+                            height: 5px;
+                            progress: root.overall_progress;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+
+                            AccentButton {
+                                text: root.convert_button_text;
+                                horizontal-stretch: 1;
+                                height: 46px;
+                                enabled: root.file_list.length > 0 && !root.is_converting && root.ffmpeg_ready;
+                                clicked => { root.start_conversion(); }
+                            }
+
+                            GhostButton {
+                                text: "Cancel";
+                                width: 86px;
+                                height: 46px;
+                                danger: true;
+                                visible: root.is_converting;
+                                clicked => { root.cancel_conversion(); }
+                            }
+
+                            GhostButton {
+                                text: "Clear";
+                                width: 80px;
+                                height: 46px;
+                                enabled: root.file_list.length > 0 && !root.is_converting;
+                                clicked => { root.clear_files(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}

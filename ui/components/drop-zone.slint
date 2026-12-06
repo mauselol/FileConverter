@@ -1,0 +1,123 @@
+import { Theme } from "../theme.slint";
+import { GhostButton } from "ghost-button.slint";
+
+// Large dashed drop target. The dashed frame is a Path so it follows the
+// rounded corners and stays crisp at any size. Hover warms the frame and adds
+// a neon wash behind the centered content.
+export component DropZone inherits Rectangle {
+    callback browse_files;
+    callback add_folder;
+
+    height: 170px;
+    border-radius: Theme.radius-lg;
+    background: Theme.dropzone-surface;
+    clip: true;
+
+    // Hover wash.
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: Theme.radius-lg;
+        background: Theme.dropzone-haze;
+        opacity: touch.has-hover ? 1.0 : 0.0;
+
+        animate opacity { duration: 150ms; easing: ease-out; }
+    }
+
+    // 1px dashed frame.
+    Path {
+        width: 100%;
+        height: 100%;
+        fill: transparent;
+        stroke: touch.has-hover ? Theme.accent : Theme.border;
+        stroke-width: 1px;
+        stroke-dash-array: [6px, 5px];
+
+        // Path coordinates are unitless; dividing the bound lengths by 1px
+        // converts them to the logical-pixel space the path draws in.
+        MoveTo { x: 16; y: 0.5; }
+        LineTo { x: root.width / 1px - 16; y: 0.5; }
+        ArcTo { x: root.width / 1px - 0.5; y: 16; radius-x: 16; radius-y: 16; sweep: true; }
+        LineTo { x: root.width / 1px - 0.5; y: root.height / 1px - 16; }
+        ArcTo { x: root.width / 1px - 16; y: root.height / 1px - 0.5; radius-x: 16; radius-y: 16; sweep: true; }
+        LineTo { x: 16; y: root.height / 1px - 0.5; }
+        ArcTo { x: 0.5; y: root.height / 1px - 16; radius-x: 16; radius-y: 16; sweep: true; }
+        LineTo { x: 0.5; y: 16; }
+        ArcTo { x: 16; y: 0.5; radius-x: 16; radius-y: 16; sweep: true; }
+    }
+
+    // Click the empty area to browse. Declared before the content so the
+    // Browse / Add folder buttons above it receive their own clicks.
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.browse_files(); }
+    }
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        spacing: 6px;
+
+        // Fixed-size children of a vertical layout align to the left edge, so
+        // wrap the tile in a centered row to keep it above the centered text.
+        HorizontalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 14px;
+                background: Theme.icon-gradient;
+                border-width: Theme.line;
+                border-color: Theme.accent-border;
+
+                Text {
+                    text: "↓";
+                    width: 100%;
+                    height: 100%;
+                    color: Theme.accent;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Text {
+            text: "Drop files here";
+            font-size: 16px;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "Images, video and audio · click anywhere to browse";
+            font-size: 11px;
+            color: Theme.text-secondary;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-top: 4px;
+
+            GhostButton {
+                text: "Browse files";
+                width: 112px;
+                height: 30px;
+                clicked => { root.browse_files(); }
+            }
+
+            GhostButton {
+                text: "Add folder";
+                width: 98px;
+                height: 30px;
+                clicked => { root.add_folder(); }
+            }
+        }
+    }
+}

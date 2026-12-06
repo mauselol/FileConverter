@@ -1,0 +1,13 @@
+// Data model shared with the Rust backend. Field names and types are part of
+// the generated Rust API, so they must stay exactly as they are.
+
+export struct FileItem {
+    index: int,
+    name: string,
+    size: string,
+    format: string,
+    format_label: string,
+    format_options: [string],
+    progress: float,
+    status: string,
+}

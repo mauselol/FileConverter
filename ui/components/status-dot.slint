@@ -1,0 +1,13 @@
+import { Theme } from "../theme.slint";
+
+// Small glowing status light used in the action bar.
+export component StatusDot inherits Rectangle {
+    in property <color> tone: Theme.success;
+
+    width: 5px;
+    height: 5px;
+    border-radius: 3px;
+    background: root.tone;
+    drop-shadow-color: root.tone.with-alpha(0.5);
+    drop-shadow-blur: 6px;
+}

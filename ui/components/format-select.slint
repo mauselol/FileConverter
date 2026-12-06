@@ -1,0 +1,249 @@
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// The per-file format badge. It reads like a small pill (lowercase extension)
+// and opens a themed popup with the full "Image → PNG" style labels.
+// Keyboard: Enter/Space opens, Up/Down moves, Enter selects, Escape closes.
+export component FormatSelect inherits Rectangle {
+    in property <string> value;
+    in property <string> current-label;
+    in property <[string]> options;
+    in property <bool> enabled: true;
+    callback selected(string);
+
+    private property <int> highlight: 0;
+
+    height: 28px;
+    width: 88px;
+    border-radius: Theme.radius-sm;
+    background: touch.has-hover && root.enabled ? Theme.surface-elevated : Theme.field;
+    border-width: Theme.line;
+    border-color: focus-scope.has-focus && root.enabled
+        ? Theme.accent
+        : (popup.is-open
+            ? Theme.accent
+            : (touch.has-hover && root.enabled ? Theme.border-hover : Theme.border));
+    opacity: root.enabled ? 1.0 : 0.5;
+
+    accessible-role: combobox;
+    accessible-label: "Output format";
+    accessible-value: root.current-label;
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: popup.is-open;
+    accessible-action-default => {
+        if (!root.enabled) { return; }
+        if (popup.is-open) { popup.close(); } else { root.open-popup(); }
+    }
+    accessible-action-expand => {
+        if (root.enabled && !popup.is-open) { root.open-popup(); }
+    }
+
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+    animate opacity { duration: 150ms; easing: ease-out; }
+
+    function open-popup() {
+        if (root.highlight < 0 || root.highlight >= root.options.length) {
+            root.highlight = 0;
+        }
+        popup.show();
+    }
+
+    function move-highlight(delta: int) {
+        if (root.options.length == 0) { return; }
+        root.highlight = min(max(root.highlight + delta, 0), root.options.length - 1);
+    }
+
+    function choose-highlighted() {
+        if (root.highlight < 0 || root.highlight >= root.options.length) { return; }
+        let label = root.options[root.highlight];
+        popup.close();
+        root.selected(label);
+    }
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 7px;
+        spacing: 2px;
+
+        Text {
+            text: root.value;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.8px;
+            color: touch.has-hover && root.enabled ? Theme.text : Theme.text-secondary;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: "▾";
+            font-family: "Segoe UI Symbol";
+            font-size: 9px;
+            color: popup.is-open ? Theme.accent : Theme.text-secondary;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            focus-scope.focus();
+            if (popup.is-open) {
+                popup.close();
+            } else {
+                root.open-popup();
+            }
+        }
+    }
+
+    focus-scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                if (popup.is-open) {
+                    popup.close();
+                } else {
+                    root.open-popup();
+                }
+                return accept;
+            }
+            if (event.text == Key.Escape && popup.is-open) {
+                popup.close();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    popup := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: root.width - 232px;
+        y: root.height + 6px;
+        width: 232px;
+        height: min(root.options.length * 32px + 8px, 232px);
+        forward-focus: popup-focus;
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: Theme.radius-md;
+            background: Theme.surface-elevated;
+            border-width: Theme.line;
+            border-color: Theme.border;
+            clip: true;
+
+            accessible-role: list;
+            accessible-label: "Format options";
+
+            popup-focus := FocusScope {
+                key-pressed(event) => {
+                    if (event.text == Key.UpArrow) {
+                        root.move-highlight(-1);
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow) {
+                        root.move-highlight(1);
+                        return accept;
+                    }
+                    if (event.text == Key.Return || event.text == Key.Space) {
+                        root.choose-highlighted();
+                        return accept;
+                    }
+                    if (event.text == Key.Escape) {
+                        popup.close();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+
+            ScrollView {
+                width: 100%;
+                height: 100%;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                VerticalLayout {
+                    width: 100%;
+                    padding: 4px;
+
+                    for option[index] in root.options : Rectangle {
+                        height: 32px;
+
+                        // Keep the keyboard highlight on the committed
+                        // selection, including when Rust changes it.
+                        property <string> watched-label: root.current-label;
+                        init => {
+                            if (option == root.current-label) { root.highlight = index; }
+                        }
+                        changed watched-label => {
+                            if (option == root.current-label) { root.highlight = index; }
+                        }
+
+                        border-radius: 6px;
+                        background: index == root.highlight
+                            ? Theme.accent-wash
+                            : (option-touch.has-hover
+                                ? Theme.hover-wash-strong
+                                : (option == root.current-label ? Theme.accent-wash : transparent));
+                        border-width: index == root.highlight || option == root.current-label || option-touch.has-hover
+                            ? Theme.line
+                            : 0px;
+                        border-color: index == root.highlight
+                            ? Theme.accent
+                            : (option == root.current-label ? Theme.accent-border : Theme.border);
+
+                        accessible-role: button;
+                        accessible-label: option;
+                        accessible-checkable: true;
+                        accessible-checked: option == root.current-label;
+                        accessible-action-default => {
+                            root.highlight = index;
+                            popup.close();
+                            root.selected(option);
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+
+                            Text {
+                                text: option;
+                                font-size: 11px;
+                                color: index == root.highlight
+                                    ? Theme.text
+                                    : (option == root.current-label ? Theme.accent : Theme.text);
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            if option == root.current-label : Text {
+                                text: "✓";
+                                font-family: "Segoe UI Symbol";
+                                font-size: 10px;
+                                color: Theme.accent;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        option-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                // Close before notifying Rust: the callback
+                                // rebuilds the model and may recycle this row.
+                                root.highlight = index;
+                                popup.close();
+                                root.selected(option);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

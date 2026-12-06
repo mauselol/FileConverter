@@ -1,0 +1,19 @@
+import { Theme } from "../theme.slint";
+
+// A rounded panel: 1px border, an optional soft drop shadow and clipped
+// children so inner content respects the radius.
+export component Surface inherits Rectangle {
+    in property <brush> fill: Theme.surface;
+    in property <length> radius: Theme.radius-md;
+    in property <bool> shadow: true;
+
+    background: root.fill;
+    border-width: Theme.line;
+    border-color: Theme.border;
+    border-radius: root.radius;
+    clip: true;
+
+    drop-shadow-color: root.shadow ? Theme.shadow : transparent;
+    drop-shadow-blur: root.shadow ? 22px : 0px;
+    drop-shadow-offset-y: root.shadow ? 8px : 0px;
+}

@@ -1,0 +1,22 @@
+import { Theme } from "../theme.slint";
+
+// Slim progress track. The gradient fill glows softly and its width animates
+// between updates so progress never jumps.
+export component ProgressBar inherits Rectangle {
+    in property <float> progress: 0;
+
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.border;
+
+    Rectangle {
+        width: root.width * min(max(root.progress, 0.0), 1.0);
+        height: root.height;
+        border-radius: 3px;
+        background: Theme.accent-gradient;
+        drop-shadow-color: Theme.accent-glow;
+        drop-shadow-blur: 8px;
+
+        animate width { duration: 260ms; easing: ease-out; }
+    }
+}

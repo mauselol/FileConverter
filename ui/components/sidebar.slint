@@ -1,0 +1,143 @@
+import { Theme } from "../theme.slint";
+import { Surface } from "surface.slint";
+import { NavItem } from "nav-item.slint";
+import { StatusDot } from "status-dot.slint";
+
+// Floating sidebar: wordmark at the top, navigation centered vertically,
+// runtime status and version pinned to the bottom.
+export component Sidebar inherits Rectangle {
+    in property <int> current_page: 0;
+    in property <bool> ffmpeg_ready: true;
+    in property <int> file_count: 0;
+    in property <string> version: "v0.4.0";
+    callback navigate(int);
+
+    width: 220px;
+    height: 100%;
+
+    Surface {
+        width: 100%;
+        height: 100%;
+        radius: Theme.radius-lg;
+
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            padding: 16px;
+
+            // Brand.
+            HorizontalLayout {
+                spacing: 10px;
+
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 11px;
+                    background: Theme.accent-gradient;
+
+                    Text {
+                        text: "⇄";
+                        width: 100%;
+                        height: 100%;
+                        color: Theme.background;
+                        font-family: "Segoe UI Symbol";
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 1px;
+                    alignment: center;
+
+                    Text {
+                        text: "FILE";
+                        font-size: 15px;
+                        font-weight: 800;
+                        letter-spacing: 1.4px;
+                        color: Theme.text;
+                    }
+
+                    Text {
+                        text: "CONVERTER";
+                        font-size: 9px;
+                        font-weight: 600;
+                        letter-spacing: 2.2px;
+                        color: Theme.text-secondary;
+                    }
+                }
+            }
+
+            // Keeps the navigation optically centered between brand and footer.
+            Rectangle { vertical-stretch: 1; }
+
+            Text {
+                text: "WORKSPACE";
+                font-size: 9px;
+                font-weight: 600;
+                letter-spacing: 1.6px;
+                color: Theme.text-secondary;
+            }
+
+            VerticalLayout {
+                padding-top: 6px;
+                spacing: 4px;
+
+                NavItem {
+                    icon: "⇄";
+                    label: "Convert";
+                    active: root.current_page == 0;
+                    clicked => { root.navigate(0); }
+                }
+
+                NavItem {
+                    icon: "☰";
+                    label: "Queue";
+                    active: root.current_page == 1;
+                    count: root.file_count;
+                    clicked => { root.navigate(1); }
+                }
+
+                NavItem {
+                    icon: "⚙";
+                    label: "Settings";
+                    active: root.current_page == 2;
+                    clicked => { root.navigate(2); }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+
+            Rectangle { height: 4px; }
+
+            HorizontalLayout {
+                spacing: 7px;
+
+                StatusDot {
+                    tone: root.ffmpeg_ready ? Theme.success : Theme.error;
+                }
+
+                Text {
+                    text: root.ffmpeg_ready ? "ffmpeg ready" : "ffmpeg missing";
+                    font-size: 10px;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: root.version;
+                font-size: 10px;
+                letter-spacing: 0.4px;
+                color: Theme.text-secondary;
+            }
+        }
+    }
+}

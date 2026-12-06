@@ -1,0 +1,69 @@
+import { Theme } from "../theme.slint";
+
+// Secondary action: transparent until hovered, then a quiet surface and a
+// brighter hairline. `danger` tints the hover state for cancel actions.
+export component GhostButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 38px;
+    border-radius: Theme.radius-sm;
+    background: touch.has-hover && root.enabled
+        ? (root.danger ? Theme.danger-wash-soft : Theme.surface-elevated)
+        : transparent;
+    border-width: Theme.line;
+    border-color: focus-scope.has-focus && root.enabled
+        ? Theme.accent
+        : (touch.has-hover && root.enabled
+            ? (root.danger ? Theme.error : Theme.border-hover)
+            : Theme.border);
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+    animate opacity { duration: 150ms; easing: ease-out; }
+
+    Text {
+        text: root.text;
+        width: 100%;
+        height: 100%;
+        color: root.danger ? Theme.error : (root.enabled ? Theme.text : Theme.text-secondary);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            focus-scope.focus();
+            root.clicked();
+        }
+    }
+
+    focus-scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

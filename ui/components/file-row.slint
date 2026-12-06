@@ -1,0 +1,222 @@
+import { Theme } from "../theme.slint";
+import { FormatSelect } from "format-select.slint";
+
+// One queued file. Long names elide; hover lifts the whole row with a 150ms
+// ease-out transition. The badge doubles as the per-file format selector.
+export component FileRow inherits Rectangle {
+    in property <string> name;
+    in property <string> size;
+    in property <string> format;
+    in property <string> format_label;
+    in property <[string]> format_options;
+    in property <float> progress;
+    in property <string> status;
+    in property <bool> busy: false;
+
+    callback format_changed(string);
+    callback remove_clicked;
+
+    // Category glyph for the file tile.
+    function category_icon(ext: string) -> string {
+        if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "bmp"
+            || ext == "tiff" || ext == "tif" || ext == "gif" || ext == "ico" || ext == "heic"
+            || ext == "avif") {
+            return "▧";
+        }
+        if (ext == "mp4" || ext == "mkv" || ext == "webm" || ext == "avi" || ext == "mov"
+            || ext == "wmv" || ext == "flv" || ext == "m4v" || ext == "mpeg" || ext == "mpg"
+            || ext == "ts" || ext == "m2ts") {
+            return "▶";
+        }
+        if (ext == "mp3" || ext == "wav" || ext == "flac" || ext == "ogg" || ext == "aac"
+            || ext == "m4a" || ext == "opus" || ext == "wma") {
+            return "♫";
+        }
+        return "▤";
+    }
+
+    // The engine stores lowercase "done"/"failed" and capitalized live states.
+    function status_label(value: string) -> string {
+        if (value == "done") { return "Done"; }
+        if (value == "failed") { return "Failed"; }
+        return value;
+    }
+
+    function status_color(value: string) -> color {
+        if (value == "done") { return Theme.success; }
+        if (value == "failed") { return Theme.error; }
+        if (value == "Converting") { return Theme.accent; }
+        return Theme.text-secondary;
+    }
+
+    height: 60px;
+    border-radius: Theme.radius-sm;
+    background: row-touch.has-hover ? Theme.surface : transparent;
+    border-width: Theme.line;
+    border-color: row-touch.has-hover ? Theme.border : transparent;
+
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    // Hover tracking only; the controls above it own their clicks.
+    row-touch := TouchArea { }
+
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 12px;
+
+        // File tile.
+        Rectangle {
+            width: 38px;
+            height: 38px;
+            border-radius: 11px;
+            background: Theme.file-tile-gradient;
+            border-width: Theme.line;
+            border-color: Theme.accent-border-soft;
+
+            Text {
+                text: root.category_icon(root.format);
+                width: 100%;
+                height: 100%;
+                color: Theme.accent;
+                font-family: "Segoe UI Symbol";
+                font-size: 15px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Name and meta. min-width: 0 lets the layout shrink this column so
+        // the eliding Text can actually truncate long file names.
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0;
+            spacing: 3px;
+            alignment: center;
+
+            Text {
+                text: root.name;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+                min-width: 0;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+
+                Text {
+                    text: root.size;
+                    font-size: 11px;
+                    color: Theme.text-secondary;
+                    horizontal-alignment: left;
+                }
+
+                Text {
+                    text: "·";
+                    font-size: 11px;
+                    color: Theme.text-secondary;
+                    horizontal-alignment: left;
+                }
+
+                Text {
+                    text: root.status_label(root.status);
+                    font-size: 11px;
+                    color: root.status_color(root.status);
+                    horizontal-alignment: left;
+                    overflow: elide;
+                }
+            }
+        }
+
+        FormatSelect {
+            width: 88px;
+            height: 28px;
+            value: root.format;
+            current-label: root.format_label;
+            options: root.format_options;
+            enabled: !root.busy;
+            selected(label) => { root.format_changed(label); }
+        }
+
+        // Remove.
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            background: (remove-touch.has-hover || (remove-focus.has-focus && !root.busy)) && !root.busy
+                ? Theme.danger-wash
+                : transparent;
+            border-width: remove-focus.has-focus && !root.busy ? Theme.line : 0px;
+            border-color: Theme.error;
+
+            accessible-role: button;
+            accessible-label: "Remove " + root.name;
+            accessible-enabled: !root.busy;
+            accessible-action-default => {
+                if (!root.busy) { root.remove_clicked(); }
+            }
+
+            animate background { duration: 150ms; easing: ease-out; }
+            animate border-color { duration: 150ms; easing: ease-out; }
+
+            Text {
+                text: "×";
+                width: 100%;
+                height: 100%;
+                color: (remove-touch.has-hover || remove-focus.has-focus) && !root.busy ? Theme.error : Theme.text-secondary;
+                font-size: 15px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+
+                animate color { duration: 150ms; easing: ease-out; }
+            }
+
+            remove-touch := TouchArea {
+                enabled: !root.busy;
+                mouse-cursor: pointer;
+                clicked => {
+                    remove-focus.focus();
+                    root.remove_clicked();
+                }
+            }
+
+            remove-focus := FocusScope {
+                enabled: !root.busy;
+                key-pressed(event) => {
+                    if (event.text == Key.Space || event.text == Key.Return) {
+                        root.remove_clicked();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+    }
+
+    // Per-file progress hairline under the row.
+    if root.progress > 0 || root.status == "failed" : Rectangle {
+        x: 12px;
+        y: root.height - 3px;
+        width: root.width - 24px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.track;
+
+        Rectangle {
+            width: parent.width * min(max(root.progress, 0.0), 1.0);
+            height: 2px;
+            border-radius: 1px;
+            background: root.status == "done"
+                ? Theme.success
+                : (root.status == "failed" ? Theme.error : Theme.accent-gradient);
+
+            animate width { duration: 220ms; easing: ease-out; }
+        }
+    }
+}
