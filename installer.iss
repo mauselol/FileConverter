@@ -3,7 +3,7 @@
 
 [Setup]
 AppName=File Converter
-AppVersion=0.4.0
+AppVersion=0.5.0
 AppPublisher=mauselol
 AppPublisherURL=https://github.com/mauselol/FileConverter
 AppSupportURL=https://github.com/mauselol/FileConverter/issues
@@ -15,7 +15,7 @@ UninstallDisplayIcon={app}\fileconverterrust.exe
 AllowNoIcons=yes
 LicenseFile=LICENSE
 OutputDir=.
-OutputBaseFilename=FileConverter-Setup-0.4.0
+OutputBaseFilename=FileConverter-Setup-0.5.0
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

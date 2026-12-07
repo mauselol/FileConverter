@@ -43,21 +43,13 @@ HEIC and ICO are recognized inputs but are not offered as outputs.
 
 Windows 10 or 11 (64-bit).
 
-> **Version status:** this page documents `main`, which is ahead of the latest
-> release (v0.4.0). The machine-wide cascading Explorer menu, headless
-> `--convert` mode, sidebar interface, and ten-theme picker described below are
-> not in the v0.4.0 installer. Build from source to use them now, or wait for
-> the next release.
-
-### Latest release (v0.4.0)
+### Latest release (v0.5.0)
 
 1. Download `FileConverter-Setup-*.exe` from
    [Releases](https://github.com/mauselol/FileConverter/releases/latest).
-2. Run it. v0.4.0 installs to `C:\Program Files (x86)\FileConverter` by
-   default, bundles
-   ffmpeg and ffprobe, and adds a per-user, per-extension **Convert with File
-   Converter** item on first launch (it opens the app; it does not convert
-   directly).
+2. Run it. v0.5.0 installs to `C:\Program Files\FileConverter`, bundles
+   ffmpeg and ffprobe, and registers the machine-wide **Convert with File
+   Converter** menu in Explorer.
 3. Start **File Converter** from the Start menu.
 
 ### Build from main

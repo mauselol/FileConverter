@@ -6,6 +6,8 @@ All notable changes to File Converter are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Added
 
 - Ten built-in color themes — Midnight, Graphite, Ocean, Aurora, Ember,
